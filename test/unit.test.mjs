@@ -87,3 +87,31 @@ test('relPath keeps files inside the project only', () => {
   assert.equal(relPath('/p', 'src/a.ts'), 'src/a.ts')
   assert.equal(relPath('/p', '/other/a.ts'), null)
 })
+
+test('removeTextRule refuses a stale line and finds the bullet by the lesson', async () => {
+  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { removeTextRule } = await import('../src/draft.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'lesson-lint-md-'))
+  try {
+    writeFileSync(join(dir, 'AGENTS.md'), '# A\n\n- Keep functions short.\n- Never import from `@acme/ui`,\n  use sub-paths.\n- Do not use `axios` in components.\n')
+    assert.throws(() => removeTextRule(dir, 'AGENTS.md:3', 'no-axios', 'Do not use axios in components'), /does not look like the lesson.*AGENTS\.md:6/s)
+    assert.throws(() => removeTextRule(dir, 'AGENTS.md:1', 'x'), /not a list item/)
+    const r = removeTextRule(dir, 'AGENTS.md', 'no-axios', 'Do not use axios in components')
+    assert.equal(r.source, 'AGENTS.md:6')
+    const r2 = removeTextRule(dir, 'AGENTS.md:5', 'no-ui-barrel', 'Never import from @acme/ui, use sub-paths')
+    assert.deepEqual([r2.source, r2.text], ['AGENTS.md:4', 'Never import from `@acme/ui`, use sub-paths.'])
+    const md = readFileSync(join(dir, 'AGENTS.md'), 'utf8')
+    assert.equal(md, '# A\n\n- Keep functions short.\n\n## Lint-enforced lessons\n\nThese lessons are lint rules now, checked after every edit (`.lessons/rules/`, run `npx lesson-lint scan`): `no-axios`, `no-ui-barrel`.\n')
+    assert.throws(() => removeTextRule(dir, 'AGENTS.md', 'z', 'something unrelated entirely here'), /no bullet/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('yamlWarnings catches " #" that cuts a value, not ordinary comments', async () => {
+  const { yamlWarnings } = await import('../src/draft.mjs')
+  assert.equal(yamlWarnings('note: imports from vue, #app and pinia\n').length, 1)
+  assert.equal(yamlWarnings('id: x            # kebab-case\nmessage: ok # fine\nregex: "^#app"\n# comment\n').length, 0)
+})

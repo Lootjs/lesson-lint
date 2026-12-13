@@ -25,7 +25,8 @@ export function readDraft(path) {
 export function tryDraft(root, path) {
   const { rule, tests } = readDraft(path)
   const errors = validateRule(rule)
-  if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, tests: null, project: null }
+  const warnings = yamlWarnings(readFileSync(path, 'utf8'))
+  if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, warnings, tests: null, project: null }
   const t = testRule(rule, tests)
   const matches = scanRule(root, rule)
   const files = [...new Set(matches.map(m => m.file))]
@@ -34,6 +35,7 @@ export function tryDraft(root, path) {
     id: rule.id,
     verdict: !t.ok ? 'fix-rule' : matches.length ? 'review-matches' : 'ready',
     errors: [],
+    warnings,
     exists: Boolean(existing),
     tests: { ok: t.ok, invalid: tests?.invalid?.length ?? 0, valid: tests?.valid?.length ?? 0, failures: t.failures },
     project: {
@@ -44,11 +46,21 @@ export function tryDraft(root, path) {
   }
 }
 
+/** YAML traps that parse fine but change the value: ` #` in a plain scalar starts a comment. */
+export function yamlWarnings(text) {
+  const out = []
+  text.split(/\r?\n/).forEach((l, i) => {
+    const m = /^\s*(?:-\s+)?([\w-]+:\s+)?([^'"\s|>&*!%@`#{\[][^#]*?\S) #(?=\S)/.exec(l)
+    if (m && !/^\s*#/.test(l)) out.push(`line ${i + 1}: " #" starts a YAML comment, so the value is cut at "${m[2].trim()}"; quote the value`)
+  })
+  return out
+}
+
 const oneLine = s => (s.length > 160 ? s.slice(0, 157) + '...' : s).replace(/\s*\n\s*/g, ' ')
 
 /**
  * Save a draft that passed `try`. Existing matches in the project are refused unless `baseline` is set,
- * in which case they are frozen in .lessons/baseline.json. `source` ("CLAUDE.md:42") removes the text rule
+ * in which case they are frozen in .lessons/baseline.json. `source` ("CLAUDE.md:42" or "CLAUDE.md") removes the text rule
  * the lint rule replaces and lists the rule in the file's lint section.
  */
 export function addDraft(root, path, { baseline = false, source = null, update = false } = {}) {
@@ -60,7 +72,8 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   }
   const { rule, tests } = readDraft(path)
   if (source) {
-    const lesson = removeTextRule(root, source, rule.id)
+    let lesson
+    try { lesson = removeTextRule(root, source, rule.id, rule.metadata?.lesson) } catch (e) { return { ok: false, reason: e.message, ...res } }
     rule.metadata = { ...rule.metadata, source: lesson.source, ...(rule.metadata?.lesson ? {} : { lesson: lesson.text }) }
   }
   mkdirSync(rulesDir(root), { recursive: true })
@@ -81,34 +94,71 @@ export function addDraft(root, path, { baseline = false, source = null, update =
 export const SECTION = '## Lint-enforced lessons'
 const SECTION_TEXT = ids => `${SECTION}\n\nThese lessons are lint rules now, checked after every edit (\`.lessons/rules/\`, run \`npx lesson-lint scan\`): ${ids.map(i => `\`${i}\``).join(', ')}.\n`
 
+/** Bullet blocks of a Markdown file: [{ start, end, text }] with 0-based [start, end) line ranges. */
+export function bullets(lines) {
+  const out = []
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*([-*+]|\d+\.)\s/.test(lines[i])) continue
+    const indent = /^\s*/.exec(lines[i])[0].length
+    let end = i + 1
+    while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > indent && !/^\s*([-*+]|\d+\.)\s/.test(lines[end])) end++
+    out.push({ start: i, end, text: lines.slice(i, end).map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') })
+  }
+  return out
+}
+
+const words = s => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}_$@./#-]{4,}/gu) ?? [])
+
+/** Share of the lesson's words (4+ chars) found in `text`: 1 when the lesson has none. */
+export function overlap(lesson, text) {
+  const w = [...words(lesson)]
+  if (!w.length) return 1
+  const t = words(text)
+  return w.filter(x => t.has(x)).length / w.length
+}
+
+const SAME = 0.5
+
 /**
- * Remove the bullet at FILE:LINE (with its wrapped continuation lines) and list `id` in the file's lint section.
+ * Remove the text rule a lint rule replaces and list `id` in the file's lint section.
+ * `source` is FILE:LINE or FILE. With a `lesson`, the bullet must share at least half of its words, so a stale line
+ * number (lines shift after every removal) cannot delete a different rule; FILE alone finds the bullet by the lesson.
  * Returns { source, text } with the removed text.
  */
-export function removeTextRule(root, source, id) {
-  const m = /^(.+):(\d+)$/.exec(source)
-  if (!m) throw new Error(`--source must be FILE:LINE, got ${source}`)
+export function removeTextRule(root, source, id, lesson = null) {
+  const m = /^(.+?)(?::(\d+))?$/.exec(source)
   const file = resolve(root, m[1])
+  if (!existsSync(file)) throw new Error(`${m[1]} does not exist`)
   const lines = readFileSync(file, 'utf8').split('\n')
-  const i = Number(m[2]) - 1
-  if (!lines[i]?.trim()) throw new Error(`${m[1]}:${m[2]} is empty or past the end of the file`)
-  const indent = /^\s*/.exec(lines[i])[0].length
-  let end = i + 1
-  while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > indent && !/^\s*([-*+]|\d+\.)\s/.test(lines[end])) end++
-  const removed = lines.splice(i, end - i)
+  const blocks = bullets(lines)
+  const best = lesson ? blocks.map(b => ({ ...b, score: overlap(lesson, b.text) })).sort((a, b) => b.score - a.score)[0] : null
+  let block
+  if (m[2]) {
+    const i = Number(m[2]) - 1
+    block = blocks.find(b => i >= b.start && i < b.end)
+    if (!block) throw new Error(`${m[1]}:${m[2]} is not a list item`)
+    if (lesson && overlap(lesson, block.text) < SAME) {
+      const hint = best && best.score >= SAME ? ` The bullet that matches the lesson is ${m[1]}:${best.start + 1}.` : ''
+      throw new Error(`${m[1]}:${m[2]} does not look like the lesson (it says "${block.text.slice(0, 90)}"). Lines shift after every removal.${hint}`)
+    }
+  } else {
+    if (!lesson) throw new Error('--source without :LINE needs metadata.lesson in the draft to find the bullet')
+    if (!best || best.score < SAME) throw new Error(`no bullet in ${m[1]} matches the lesson; pass --source ${m[1]}:LINE`)
+    block = best
+  }
+  const removed = lines.splice(block.start, block.end - block.start)
   let text = lines.join('\n')
   const at = text.indexOf(SECTION)
   if (at < 0) text = text.replace(/\n*$/, '\n\n') + SECTION_TEXT([id])
   else {
     const next = text.indexOf('\n## ', at + SECTION.length)
     const body = text.slice(at, next < 0 ? undefined : next)
-    const ids = [...body.matchAll(/`([a-z0-9-]+)`/g)].map(x => x[1]).filter(x => x !== '.lessons/rules/')
-    const merged = [...new Set([...ids, id])]
-    text = text.slice(0, at) + SECTION_TEXT(merged) + (next < 0 ? '' : '\n' + text.slice(next + 1))
+    const ids = [...body.matchAll(/`([a-z0-9-]+)`/g)].map(x => x[1])
+    text = text.slice(0, at) + SECTION_TEXT([...new Set([...ids, id])]) + (next < 0 ? '' : '\n' + text.slice(next + 1))
   }
   writeFileSync(file, text)
   const rel = toPosix(relative(root, file))
-  return { source: `${rel}:${m[2]}`, text: removed.map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') }
+  return { source: `${rel}:${block.start + 1}`, text: removed.map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') }
 }
 
 export function draftPathFor(root, id) {

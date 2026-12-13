@@ -77,7 +77,7 @@ async function main() {
   if (cmd === 'try') {
     if (!positionals[0]) fail('try needs a draft file')
     const { tryDraft } = await import('../src/draft.mjs')
-    const r = tryDraft(root, resolve(root, positionals[0]))
+    const r = tryDraft(root, resolve(positionals[0]))
     out(r)
     process.exit(r.verdict === 'fix-rule' ? 1 : 0)
   }
@@ -85,7 +85,7 @@ async function main() {
   if (cmd === 'add') {
     if (!positionals[0]) fail('add needs a draft file')
     const { addDraft } = await import('../src/draft.mjs')
-    const r = addDraft(root, resolve(root, positionals[0]), { baseline: values.baseline, source: values.source, update: values.update })
+    const r = addDraft(root, resolve(positionals[0]), { baseline: values.baseline, source: values.source, update: values.update })
     out(r)
     process.exit(r.ok ? 0 : 1)
   }

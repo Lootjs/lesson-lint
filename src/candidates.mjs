@@ -9,31 +9,60 @@ export const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md', '.claude/CLAUDE.md',
 
 const DIRECTIVE = /\b(never|don'?t|do not|avoid|always|must|mustn'?t|should(?:n'?t)?|only|instead of|rather than|prefer|no longer|forbidden|not allowed|banned|legacy)\b|(никогда|не\s+(используй|пиши|вызывай|импортируй|добавляй|делай)|вместо|только|запрещено|нельзя|всегда)/i
 
+// Each directive is scored clause by clause and keeps its best clause: "Handle errors explicitly; don't swallow
+// exceptions" is judgement in its first clause and a checkable ban in its second.
+
 // Code-shaped things a pattern can match: calls, member access, import paths, tags, sigils.
 const CODE_TOKEN = /`([^`]+)`/g
-const LOOKS_LIKE_CODE = /[().<>@$\/=]|^[a-z]+[A-Z]\w*$|^[A-Z][a-z]+[A-Z]\w*$|^(any|eval|var|let|const|default|async|await|this|new)$/
-
-const SYNTAX_WORDS = [
-  [/\bimports?\b|\bimporting\b|\bfrom ['"`]|\brequire\(/i, 'import'],
-  [/\b(call|calls|calling|invoke)\b/i, 'call'],
-  [/\bconsole\.\w+|\bdebugger\b|\beval\b|innerHTML|\bany\b(?= type|`)/i, 'banned API'],
-  [/\b(export default|default exports?|named exports?)\b/i, 'export'],
-  [/\boptions api\b|<script setup|defineComponent|\bv-html\b/i, 'framework form'],
-  [/\b(wrap(ped)? (it )?in|through the|via the|use the) `?\w+/i, 'required wrapper'],
-  [/\b(component|composable|hook|function|method|class|decorator|selector|prop)s?\b/i, 'code construct'],
-  [/(импорт|вызов|вызыва|оберн|функци|компонент)/i, 'code construct (ru)'],
+const LOOKS_LIKE_CODE = /[().<>@$\/=]|^[a-z]+[A-Z]\w*$|^[A-Z][a-z]+[A-Z]\w*$|^(any|eval|var|let|const|default|async|await|this|new|debugger)$/
+// Backticked things that are not code in a source file: file names, globs, directories, commands, env vars, URLs.
+const NOT_CODE = [
+  /^[\w@~#.*{}\[\],/-]+\.(json|md|ya?ml|toml|lock|txt|html|config\.\w+|[cm]?[jt]sx?|vue|s?css)$/i,
+  /^[\w.*~#-]+\/$/,
+  /^(pnpm|npm|npx|yarn|bun|git|node|eslint|nuxt|vite|vitest|sh|make|docker)\b/,
+  /^[A-Z][A-Z0-9_]+(=.*)?$/,
+  /^https?:|^[\w-]+\.(com|online|io|dev|net|org)\b/,
+  /\s/,
 ]
+const isCode = t => LOOKS_LIKE_CODE.test(t) && !NOT_CODE.some(re => re.test(t.trim())) || /^[\w$.]+\(.*\)$|^<\w|^@[\w-]+\/[\w-]|^import\s/.test(t.trim())
+
+// Checkable code ideas named without backticks.
+const CODE_WORDS = /\bconsole\.\w+|\bdebugger\b|\beval\b|innerHTML|\bv-html\b|options api|\bmutat\w* props\b|\bswallow\w* (exceptions|errors)\b|\bempty catch\b|\bexport default\b|\bdefault exports?\b|@[\w-]+\/[\w-]+|\baxios\b|\$fetch\b|\bnew Date\(\)|\bsetTimeout\b|\blocalStorage\b|\bwindow\b|\bprocess\.env\b|\bimports? (from|across|of)\b|\bimport\b[^.]{0,40}\b(only|through|via)\b|импорт/i
+
+const BAN = /(^|[,:(]\s*|\b(and|or|but)\s+)(never|don'?t|do not|avoid|no|zero|stop|mustn'?t|must not|not)\b|\b(never|not allowed|forbidden|banned|legacy)\b|(никогда|нельзя|запрещено|не\s+(используй|импортируй|вызывай|пиши|импортируем|используем|вызываем))/i
+const REQUIRE = /^(always|use|prefer|only|import|wrap|pass|write|put|keep)\b|\b(only|must|always|instead of|rather than|sub-path|everywhere)\b|(только|всегда|вместо)/i
+// After a ban: a verb about code ("don't import X") or about the agent's own work ("don't guess X").
+const CODE_VERB = /\b(never|don'?t|do not|avoid|no|stop)\s+(\w+\s+){0,2}(use|using|import|importing|call|calling|leave|mutate|swallow|poke|stub|spawn|hardcode|concatenate|nest|instantiate|access|throw|catch|export|wrap)\b/i
+const AGENT_VERB = /\b(never|don'?t|do not|stop)\s+(\w+\s+){0,2}(guess|read|re-read|open|invent|assume|reference|refer|push|ask|print|show|rely|confuse|restate|retell|duplicate|create|introduce|change|reinvent|keep|walk|write extra|add what|add co|run|commit|copy)\b/i
 
 const TEXT_WORDS = [
-  [/\b(read|re-read|open|grep|search|look up|walk the tree|browse)\b/i, 'reading / search habit'],
+  [/\b(read|re-read|open|grep|search|look up|walk the tree|browse|ls|glob)\b/i, 'reading / search habit'],
   [/\b(verify|check|guess|invent|assume|confirm|make sure|double-check)\b/i, 'verification habit'],
-  [/\b(ask|tell|say|explain|report|mention|reply|answer|show|print)\b/i, 'communication'],
-  [/\b(commit|push|merge request|pull request|MR|PR|branch|release|deploy|CI job|pipeline)\b/, 'process'],
-  [/\b(run|install|update|upgrade|rebuild|restart)\b/i, 'commands'],
-  [/\b(minimum|minimal|abstraction|DRY|rule of three|readab\w+|simple|deliberate\w*|reasonabl\w+|unnecessary|extra|early|short functions|single responsibility|edge cases|style)\b/i, 'judgement'],
-  [/\b(docs?|documentation|README|comments?|design|plan|spec)\b/i, 'docs / design'],
-  [/(читай|проверь|уточни|спроси|скажи|объясни|коммит|запуска|минимальн)/i, 'habit / process (ru)'],
+  [/\b(ask|tell|say|explain|report|mention|reply|answer)\b/i, 'communication'],
+  [/\b(commits?|push|merge request|pull request|MRs?|PRs?|branch|release|deploy|CI|pipeline|ticket)\b/, 'process'],
+  [/\b(minimum|minimal|abstraction|DRY|rule of three|readab\w+|deliberate\w*|reasonabl\w+|unnecessary|extra|early return|short functions|single responsibility|edge cases|style)\b/i, 'judgement'],
+  [/\b(docs?|documentation|README|design|plan|spec|architecture)\b/i, 'docs / design'],
+  [/(читай|проверь|уточни|спроси|скажи|объясни|коммит|запуска|минимальн|пушить)/i, 'habit / process (ru)'],
 ]
+
+const clausesOf = text => text.split(/(?<=[.;!?:])\s+(?=[A-ZА-Я`*(])|;\s+|\s+[—–]\s+/).map(s => s.trim()).filter(Boolean)
+
+function scoreClause(c) {
+  const why = []
+  const code = [...c.matchAll(CODE_TOKEN)].map(m => m[1]).filter(isCode)
+  const words = c.match(CODE_WORDS)
+  const ban = BAN.test(c), req = REQUIRE.test(c)
+  let s = 0
+  if (code.length) { s += Math.min(code.length, 2); why.push(`code: ${code.slice(0, 3).join(', ')}`) }
+  if (words) { s += 1.5; why.push(`+${words[0]}`) }
+  if (!code.length && !words) s -= 1
+  if (ban) { s += 1; why.push('+ban') } else if (req) { s += 0.5; why.push('+requirement') }
+  if (!ban && !req) { s -= 2.5; why.push('-describes, does not direct') }
+  if (CODE_VERB.test(c)) { s += 1.5; why.push('+code verb') }
+  if (AGENT_VERB.test(c)) { s -= 3; why.push('-agent behaviour') }
+  for (const [re, label] of TEXT_WORDS) if (re.test(c)) { s -= 1.5; why.push(`-${label}`) }
+  return { score: s, why }
+}
 
 /** Directive lines of one Markdown file: [{ line, text }]. Wrapped bullet lines are joined to their bullet. */
 export function directives(markdown) {
@@ -59,17 +88,14 @@ export function directives(markdown) {
 
 /** Score one directive. Positive means a syntax rule can likely check it. */
 export function classify(text) {
-  const why = []
-  let score = 0
-  const code = [...text.matchAll(CODE_TOKEN)].map(m => m[1]).filter(t => LOOKS_LIKE_CODE.test(t.trim()))
-  if (code.length) { score += Math.min(code.length, 3); why.push(`code: ${code.slice(0, 3).join(', ')}`) }
-  for (const [re, label] of SYNTAX_WORDS) if (re.test(text)) { score += 1; why.push(`+${label}`) }
-  for (const [re, label] of TEXT_WORDS) if (re.test(text)) { score -= 1.5; why.push(`-${label}`) }
-  if (!code.length) score -= 1
-  // A ban on a concrete code thing is the strongest signal: "never `from 'x'`", "don't use `console.log`".
-  if (code.length && /\b(never|don'?t|do not|avoid|no|not)\b|legacy|никогда|не\s/i.test(text)) { score += 1.5; why.push('+ban on code') }
-  const verdict = score >= 2.5 ? 'rule' : score >= 1 ? 'maybe' : 'text'
-  return { score: Math.round(score * 10) / 10, verdict, why }
+  let best = null
+  for (const c of clausesOf(text)) {
+    const r = scoreClause(c)
+    if (!best || r.score > best.score) best = { ...r, clause: c }
+  }
+  const score = Math.round((best?.score ?? -5) * 10) / 10
+  const verdict = score >= 3 ? 'rule' : score >= 1.5 ? 'maybe' : 'text'
+  return { score, verdict, why: best?.why ?? [], clause: best?.clause ?? '' }
 }
 
 /** Candidates from instruction files under `root` (or the given files). */

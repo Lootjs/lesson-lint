@@ -59,6 +59,8 @@ tests:
 - Prefer `kind` + `has`/`regex` for imports and `pattern` for calls (`console.$M($$$)` with a `constraints` regex on `M`).
   Use `stopBy: end` with `inside`/`has` when you mean "anywhere inside".
 - Valid examples matter more than invalid ones: add the shapes that look close but are fine.
+- Quote any YAML value that contains ` #` (`note: "imports from vue, #app"`): unquoted, the rest is a comment.
+  `try` warns about it in `warnings`.
 
 ## 3. Check it
 
@@ -74,12 +76,13 @@ tests:
 Ask the user before saving when there are existing matches, and show the count. Then:
 
 ```
-npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md:42]
+npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
 ```
 
 - `--baseline` freezes the existing matches (`.lessons/baseline.json`); without it `add` refuses a rule with matches.
-- `--source FILE:LINE` removes the text rule it replaces from that instruction file and lists the rule id
-  in the file's "Lint-enforced lessons" section. Use it when the lesson came from such a file.
+- `--source FILE` removes the text rule it replaces from that instruction file (the bullet that matches
+  `metadata.lesson`, so copy the bullet's words there) and lists the rule id in the file's "Lint-enforced lessons"
+  section. `FILE:LINE` works too, but lines shift after every removal: a line that does not match the lesson is refused.
 - `--update` replaces a rule with the same id.
 
 Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand: a hook refuses it,
