@@ -16,6 +16,17 @@ npx lesson-lint init          # .lessons/, the skill, hooks in .claude/settings.
 npx lesson-lint candidates    # which lines of CLAUDE.md / AGENTS.md look checkable by syntax
 ```
 
+Or as a Claude Code plugin, which brings the skill (`lesson-lint:lesson-to-rule`) and the hooks, so nothing is
+written to `.claude/`. Install it from this repository's directory with `/plugin`, or try it for one session with
+`claude --plugin-dir <path>`. The project still needs the lint engine and its `.lessons/`:
+
+```sh
+npm i -D lesson-lint
+npx lesson-lint init --plugin   # only .lessons/
+```
+
+The plugin's hooks stay silent in projects without `.lessons/`.
+
 Then, in Claude Code, correct the agent the way you normally would and ask it to make the correction a rule,
 or name a line of CLAUDE.md. The skill has the agent:
 
