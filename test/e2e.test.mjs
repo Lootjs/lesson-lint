@@ -102,7 +102,8 @@ test('init, try, add with baseline and --source, scan, hooks', () => {
 
     writeFileSync(join(dir, 'src/old.ts'), "import { Button } from '@acme/ui'\nimport { Card } from '@acme/ui'\nimport { Tab } from '@acme/ui'\n")
     const grown = JSON.parse(cli(dir, ['hook', 'post-tool-use'], { tool_name: 'Edit', tool_input: { file_path: join(dir, 'src/old.ts') }, cwd: dir }).out)
-    assert.match(grown.reason, /2 old violation\(s\) frozen/)
+    // HEAD tells which matches are new: only the third import is reported, the two committed ones are listed as old.
+    assert.match(grown.reason, /1 new violation\(s\)[\s\S]*src\/old\.ts:3 [\s\S]*import \{ Tab \}[\s\S]*Not new [^\n]*src\/old\.ts:1 `import \{ Button \} from '@acme\/ui'`, src\/old\.ts:2/)
 
     const stop = cli(dir, ['hook', 'stop'], { cwd: dir, stop_hook_active: false })
     assert.match(JSON.parse(stop.out).reason, /src\/new\.js:1/)

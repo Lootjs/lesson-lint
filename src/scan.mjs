@@ -92,6 +92,39 @@ export function scanRule(root, rule, files = listFiles(root)) {
   return out
 }
 
+/**
+ * A count cannot tell which match in a file is new, but HEAD can: a fresh match whose rule and code also match in
+ * the file's committed version is marked `old`. Groups where nothing would stay new are left as they are.
+ */
+export function markOld(root, rules, fresh) {
+  const groups = new Map()
+  for (const v of fresh) {
+    const k = `${v.rule}\0${v.file}`
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k).push(v)
+  }
+  const heads = new Map()
+  const headText = file => {
+    if (!heads.has(file)) {
+      try {
+        heads.set(file, execFileSync('git', ['show', `HEAD:./${file}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 }))
+      } catch { heads.set(file, null) }
+    }
+    return heads.get(file)
+  }
+  for (const vs of groups.values()) {
+    const { rule, file } = vs[0]
+    const text = headText(file)
+    const r = rules.find(x => x.id === rule)
+    if (text == null || !r) continue
+    const before = new Map()
+    for (const m of matchText(r, file, text)) before.set(m.text, (before.get(m.text) ?? 0) + 1)
+    const old = vs.filter(v => { const n = before.get(v.text) ?? 0; if (n > 0) { before.set(v.text, n - 1); return true } return false })
+    if (old.length < vs.length) for (const v of old) v.old = true
+  }
+  return fresh
+}
+
 /** Files changed in the working tree compared to HEAD, plus untracked ones. */
 export function changedFiles(root) {
   const run = args => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })

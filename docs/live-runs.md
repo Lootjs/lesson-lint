@@ -22,7 +22,7 @@ What this shows, and what it doesn't:
 - The loop works end to end: correction, skill, draft, `try`, baseline, hook, fix. The agent did the review of
   the matches itself and narrowed the rule correctly.
 - The pointer section in AGENTS.md did some of the work before any hook fired (run 1).
-- These are six runs on one repo with one model. They show the loop can work, not how often it does.
+- Runs 1–6 are on one repo with one model. They show that the loop can work, not how often it does.
 
 ## Run 7: audit of an instruction file (a second private Nuxt app)
 

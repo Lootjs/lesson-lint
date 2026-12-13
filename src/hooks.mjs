@@ -59,8 +59,9 @@ export async function postToolUse(input) {
   const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
-  const { compareBaseline, lintFile, readBaseline } = await engine(root, 'scan')
+  const { compareBaseline, lintFile, markOld, readBaseline } = await engine(root, 'scan')
   const { fresh } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
+  markOld(root, rules, fresh)
   const log = { root, session: input.session_id, file, flagged: ruleCounts(fresh) }
   if (!fresh.length) return { ...ok(), log }
   return { ...json({ decision: 'block', reason: report(fresh, rules) }), log }
@@ -73,12 +74,13 @@ export async function stop(input) {
   const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
-  const { changedFiles, compareBaseline, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
+  const { changedFiles, compareBaseline, markOld, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
   const files = changedFiles(root)
   if (!files.length) return ok()
   const { violations, files: scanned, active } = scan(root, { files, rules })
   const baseline = readBaseline(root)
   const { fresh, stale } = compareBaseline(violations, baseline, scanned, active)
+  markOld(root, rules, fresh)
   // Ratchet: an old violation fixed in a changed file lowers its frozen count, so the slot cannot be reused later.
   for (const s of stale) baseline[s.rule][s.file] = s.now
   if (stale.length) writeBaseline(root, baseline)
@@ -127,17 +129,20 @@ export function userPromptSubmit(input) {
   }) }
 }
 
-function report(fresh, rules) {
+function report(all, rules) {
   const byRule = new Map(rules.map(r => [r.id, r]))
-  const lines = [`lesson-lint: ${fresh.length} violation(s) of rules this project learned from earlier corrections.`]
+  const fresh = all.filter(v => !v.old)
+  const old = all.filter(v => v.old)
+  const lines = [`lesson-lint: ${fresh.length} new violation(s) of rules this project learned from earlier corrections.`]
   for (const v of fresh.slice(0, 20)) {
     const r = byRule.get(v.rule)
     lines.push(`- ${v.file}:${v.line} [${v.rule}] ${v.message}`)
     lines.push(`  code: ${v.text.split('\n')[0].slice(0, 160)}`)
     if (r?.note) lines.push(`  note: ${String(r.note).trim().split('\n').join(' ').slice(0, 300)}`)
-    if (v.allowed) lines.push(`  (this file had ${v.allowed} old violation(s) frozen in the baseline; it now has more)`)
+    if (v.allowed && !old.some(o => o.rule === v.rule && o.file === v.file)) lines.push(`  (this file had ${v.allowed} old violation(s) frozen in the baseline; it now has more)`)
   }
   if (fresh.length > 20) lines.push(`... and ${fresh.length - 20} more (npx lesson-lint scan)`)
+  if (old.length) lines.push(`Not new (also in the committed file, frozen in the baseline): ${old.slice(0, 10).map(v => `${v.file}:${v.line} \`${v.text.split('\n')[0].slice(0, 60)}\``).join(', ')}${old.length > 10 ? ` and ${old.length - 10} more` : ''}. They may stay.`)
   lines.push('Fix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.')
   return lines.join('\n')
 }
