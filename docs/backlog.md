@@ -55,6 +55,19 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   - Refuse `--baseline` while a match is marked as a false positive. Test a rule that matches one real
     violation and one valid call in the same project.
 
+- [ ] **LL-12 — Protect rules and the baseline from shell commands.**
+  The `PreToolUse` guard is registered only for `Edit|Write|MultiEdit` ([init](../src/init.mjs)).
+  `sed -i` on `.lessons/rules/*.yml` or a rewritten `baseline.json` through Bash is not refused, and
+  the Stop hook scans source files, not `.lessons/`. The [README](../README.md) says an agent can't
+  loosen a rule to get past it.
+  - Snapshot the protected files before each Bash call and report or restore changes after it, as
+    [codemyrules](https://github.com/clirimajeti/codemyrules) does for shell edits. At Stop, compare
+    them with HEAD and block on unexplained changes.
+  - Check whether the agent can run `add --update` or `add --baseline` itself to weaken a rule or
+    freeze its own new violation. If so, require the user's approval for those commands in hooks.
+  - Test a `sed` edit, a `git checkout` of an older rule, a deleted rule file and an agent-run
+    `--baseline`. Keep the README claim only for what the tests cover.
+
 ## P1 — Capture lessons and measure the result
 
 - [ ] **LL-05 — Discover lessons in project skills.** Extend [candidate discovery](../src/candidates.mjs)
@@ -95,7 +108,26 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   lesson came from (the doc line, an ADR or the correction). Consider `replacement`, `reference` and
   `skill` fields in `metadata`, as in the [Effect v4 example](https://dev.to/romanonthego/the-best-agent-prompt-is-a-lint-error-3kim).
   If the message does not carry the bullet's meaning, offer a one-line pointer instead of deleting it.
+  When the rule's `files` cover one folder, put the pointer in that folder's `CLAUDE.md` or `AGENTS.md`
+  rather than the root doc, so it loads only when an agent works there.
   Test that a draft with a bare message such as “Forbidden” keeps the source bullet.
+- [ ] **LL-13 — Notice a correction that repeats across sessions.** “If the agent makes the same
+  mistake twice, write a rule” is the [Effect v4 author's](https://dev.to/romanonthego/the-best-agent-prompt-is-a-lint-error-3kim)
+  trigger. LL-06 looks at one prompt at a time. When a correction resembles one from an earlier session
+  and no saved rule covers it, offer the skill with both quotes as evidence. Record corrections locally
+  and gitignored, like `hook.log`. Test the same correction in two wordings and two languages, and an
+  unrelated prompt that shares an identifier.
+- [ ] **LL-14 — Draft lessons from review comments and fixed bugs.** [Factory](https://factory.com/news/using-linters-to-direct-agents)
+  turns mistakes found in review, tests and incidents into lint checks. Let the skill take a review
+  comment, a failing test or a bug-fix commit as the source. Use the fix's diff to derive `invalid` and
+  `valid` examples. Keep the source link in `metadata`. Measure how many drafts pass LL-03 and LL-09
+  without manual edits.
+- [ ] **LL-15 — Audit saved rules and keep their reasons.** `stats` shows catches per rule but does not
+  say which rules to revisit. Report rules that have not fired for a configurable period, rules whose
+  catches are often worked around or reported as wrong, and frozen counts that stopped falling.
+  Store `metadata.reason` and the date the rule was added, so a later maintainer can tell whether it
+  still applies, as suggested in the [codemyrules launch discussion](https://dev.to/clirimajeti/your-claudemd-is-full-of-lint-rules-in-disguise-6hb#comments).
+  Removing or relaxing a rule stays a user decision.
 
 ## P2 — Extend coverage based on observed gaps
 
