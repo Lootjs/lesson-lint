@@ -6,6 +6,7 @@ judgement, process and data-flow instructions in prose.
 
 The P0 cases below were reproduced locally with the CLI and simulated hook calls at `04eeb91`.
 The [live Claude Code runs](live-runs.md) cover the wider workflow.
+The [competitor review](competitor-research.md) covers upstream decisions and a proposed cross-session test for LL-07.
 
 ## P0 — Make saved rules trustworthy
 
