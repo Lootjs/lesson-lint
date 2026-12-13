@@ -36,7 +36,9 @@ or name a line of CLAUDE.md. The skill has the agent:
 | PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/` and `baseline.json`. Rules change through a draft and `add --update`, so an agent can't loosen a rule to get past it |
 | UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists |
 
-Hook time on a 576-file Nuxt repo was 70–210 ms per edit and 170–440 ms at stop. The hooks only report
+Hook time on a 576-file Nuxt repo was 70–210 ms per edit and 170–440 ms at stop. Six live agent runs on that
+repo, including a correction turned into a rule by the agent and a violation it fixed after the hook's report, are in
+[docs/live-runs.md](docs/live-runs.md). The hooks only report
 violations above the baseline: a file that already had 3 frozen matches is flagged when it gets a 4th.
 
 ## The baseline
