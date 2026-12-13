@@ -1,0 +1,73 @@
+# lesson-lint backlog
+
+The goal is to catch a repeated coding mistake in a later session, even when the agent has forgotten the
+original correction. Keep the path from a live correction to a tested, project-owned rule short. Leave
+judgement, process and data-flow instructions in prose.
+
+The P0 cases below were reproduced locally with the CLI and simulated hook calls at `04eeb91`.
+The [live Claude Code runs](live-runs.md) cover the wider workflow.
+
+## P0 — Make saved rules trustworthy
+
+- [ ] **LL-01 — Detect new violations when the count stays the same.**
+  Freeze `console.log('old')` in a committed file. Add `console.log('new')`, then replace only the old
+  call with `logger.info('old')`. Both hooks go silent, `scan` exits 0 and `stats` counts the new call as fixed.
+  [Baseline comparison](../src/scan.mjs) currently checks counts before comparing matches with HEAD.
+  - Add a regression test in which `PostToolUse`, `Stop` and `scan` still report the new call after the
+    old one disappears. Keep the finding open in `stats` until the new call is gone.
+  - Check a one-edit replacement, a line shift, identical duplicate calls and a clean CI checkout.
+    Preserve enough information about frozen matches to distinguish them after a commit. Document how
+    existing count-only baselines migrate.
+
+- [ ] **LL-02 — Prevent `add --source` from deleting unrelated guidance.**
+  Put `- Never use Date.now` above `- Never use any` in `AGENTS.md`. Adding a rule with
+  `metadata.lesson: Never use any` removes the first bullet because the [word overlap](../src/draft.mjs)
+  ignores short tokens.
+  - Test that a unique exact match wins, including short identifiers. If the match is ambiguous or a
+    supplied line is stale, leave the file unchanged and show the candidate lines.
+  - Preserve unrelated sentences, nested instructions and line endings. Verify the rule and test files
+    were saved successfully before removing the original guidance.
+
+- [ ] **LL-03 — Reject untested or ineffective drafts.**
+  A TypeScript rule with one `invalid` example, no `valid` examples and `files: ['wrong-dir/**']`
+  gets a `ready` verdict even when the only source file is `app.ts`.
+  - Test each defect separately. Require at least one passing example of each kind in
+    [rule tests](../src/rules.mjs). Reject missing examples in both `try` and `add`.
+  - Report how many eligible files the [draft scan](../src/draft.mjs) checked after filtering by
+    language, `files` and `ignores`. Distinguish zero eligible files from zero violations.
+    A draft with no eligible files must not silently replace a text instruction.
+
+- [ ] **LL-04 — Fail CI when a saved rule cannot run.**
+  Change a saved TypeScript rule to `kind: nonexistent_kind`. The [CLI](../bin/lesson-lint.mjs)
+  reports a broken rule but exits 0 on `scan` when there are no other violations. `test` exits 1.
+  - Cover `scan` and `scan --json` with a broken rule and a healthy rule. Both commands must exit
+    nonzero, identify the broken rule and still report findings from the healthy rule.
+  - Surface the failure in hooks without repeated stop attempts. Keep the broken rule's baseline intact.
+
+## P1 — Capture lessons and measure the result
+
+- [ ] **LL-05 — Discover lessons in project skills.** Extend [candidate discovery](../src/candidates.mjs)
+  to include `.claude/skills/**/SKILL.md` and `.agents/skills/**/SKILL.md` by default. Today these files
+  require explicit paths. Test both trees, skip lesson-lint's own skill and fenced examples, and preserve
+  file and line references. Verify that process instructions stay in prose.
+- [ ] **LL-06 — Recognize more live corrections in Russian and English.** The [prompt hook](../src/hooks.mjs)
+  misses “Используй logger.info вместо console.log”, “У нас console.log запрещён” and “no console.log”.
+  Add positive and negative fixtures, including questions and pasted code. Measure missed corrections
+  and unwanted prompts on held-out examples. A hint should offer the skill without silently saving a rule.
+- [ ] **LL-07 — Compare repeat mistakes across sessions.** Run the same tasks with prose alone,
+  lesson-lint and [codemyrules](https://github.com/clirimajeti/codemyrules). Include a live correction,
+  a buried skill instruction, a legacy violation and a lesson that should stay text. Start a fresh
+  session for each follow-up task. Publish fixtures, versions, prompts, run counts and results.
+  - Measure conversion success, false positives, violations left in the final diff, unintended doc edits
+    and hook latency. Check final diffs independently of `stats`.
+  - Compare the single ast-grep YAML workflow with [ESLint rules and RuleTester](https://github.com/clirimajeti/eslint-pattern-rules)
+    and [native lint or ast-grep rules](https://github.com/clirimajeti/backend-pattern-rules).
+    Revisit README claims about rule protection and shell edits, which both tools address.
+    [agent-rules-bench](https://github.com/clirimajeti/agent-rules-bench) provides a reference design.
+
+## P2 — Extend coverage based on observed gaps
+
+- [ ] **LL-08 — Evaluate additional languages and agent integrations.** Prioritize missed use cases
+  from LL-07. For each proposed language, demonstrate draft tests, scanning and diagnostics on a real
+  project. For each new agent, demonstrate feedback after an edit and a final check after a shell edit.
+  Document dependencies and installation steps.
