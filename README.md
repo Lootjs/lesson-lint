@@ -64,7 +64,19 @@ candidates [files...] [--all] [--json]
 hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>
 ```
 
-`scan --changed` works as a CI or pre-commit step for edits made outside Claude Code.
+## Outside Claude Code
+
+Edits from other agents, or from people, skip the hooks, so run the same rules in CI or pre-commit:
+
+```yaml
+# CI: the whole project, 1.3 s on 576 files; only violations over the baseline fail
+- run: npx lesson-lint scan
+```
+
+```sh
+# pre-commit: files changed in the working tree
+npx lesson-lint scan --changed
+```
 
 ## Layout
 
