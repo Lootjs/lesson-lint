@@ -1,3 +1,6 @@
+import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inScope, matchGlob } from '../src/glob.mjs'
@@ -92,9 +95,8 @@ test('relPath keeps files inside the project only', () => {
 })
 
 test('removeTextRule refuses a stale line and finds the bullet by the lesson', async () => {
-  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs')
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
   const { removeTextRule } = await import('../src/draft.mjs')
   const dir = mkdtempSync(join(tmpdir(), 'lesson-lint-md-'))
   try {
@@ -139,4 +141,19 @@ test('stats: a catch is fixed when a later edit of the file in the session no lo
   const log = s.rules.find(r => r.rule === 'no-log')
   assert.deepEqual([log.caught, log.fixed, log.open, log.atStop], [1, 0, 1, 1])
   assert.equal(s.hookMs.median, 200)
+})
+
+test('candidates: on a synthetic CLAUDE.md, code-shape directives are rules and process ones are not', async () => {
+  const { candidates } = await import('../src/candidates.mjs')
+  const root = new URL('./fixtures/sample/', import.meta.url)
+  const dir = fileURLToPath(root)
+  const found = candidates(dir)
+  // Labels are HTML comments on the bullet's last line; candidates strips comments from the text.
+  const lines = readFileSync(join(dir, 'CLAUDE.md'), 'utf8').split('\n')
+  const label = c => { for (let i = c.line - 1; i < lines.length; i++) { const m = /rule: (yes|no)/.exec(lines[i]); if (m) return m[1] } }
+  assert.ok(found.every(c => !c.text.includes('<!--')))
+  assert.ok(!found.some(c => c.text.startsWith("console.log('x')") || c.text.includes('rows are skipped')), 'fences and tables are skipped')
+  for (const c of found) assert.equal(c.verdict === 'rule', label(c) === 'yes', `${c.verdict} ${c.score}: ${c.text}`)
+  assert.equal(found.filter(c => c.verdict === 'rule').length, 6)
+  assert.ok(found.find(c => c.text.includes('axios')).text.includes('src/api/'), 'wrapped bullet is joined')
 })

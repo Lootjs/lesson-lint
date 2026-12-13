@@ -79,7 +79,7 @@ export function directives(markdown) {
     if (/^([-*+]|\d+\.)\s/.test(text)) {
       while (j < lines.length && lines[j].trim() && /^\s*/.exec(lines[j])[0].length > indent && !/^\s*([-*+]|\d+\.)\s/.test(lines[j])) text += ' ' + lines[j++].trim()
     }
-    text = text.replace(/^([-*+]|\d+\.)\s+/, '').replace(/^\*\*[^*]+\*\*:?\s*/, '')
+    text = text.replace(/<!--.*?-->/g, '').trim().replace(/^([-*+]|\d+\.)\s+/, '').replace(/^\*\*[^*]+\*\*:?\s*/, '')
     if (DIRECTIVE.test(text)) out.push({ line: i + 1, text })
     i = j - 1
   }
