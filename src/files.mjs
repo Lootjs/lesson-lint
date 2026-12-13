@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
 // Which files a rule of each ast-grep language reads. `.vue` files are split into blocks:
@@ -43,7 +43,7 @@ function walk(root, dir, out = []) {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name) || name.startsWith('.') && name !== '.lessons') continue
     const full = join(dir, name)
-    const st = statSync(full, { throwIfNoEntry: false })
+    const st = lstatSync(full, { throwIfNoEntry: false }) // lstat: symlinked directories are not followed
     if (!st) continue
     if (st.isDirectory()) walk(root, full, out)
     else if (ALL_EXT.has(extOf(name))) out.push(toPosix(relative(root, full)))

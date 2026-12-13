@@ -37,9 +37,13 @@ function escape(s) {
 export function matchGlob(path, glob) {
   let g = glob.replace(/^\.\//, '')
   if (!g.includes('/')) g = '**/' + g
+  // Like .gitignore, a pattern that names a directory covers everything in it: `src`, `src/`, `legacy/**`.
+  g = g.replace(/\/$/, '')
   let re = cache.get(g)
   if (!re) cache.set(g, (re = globToRegExp(g)))
-  return re.test(path)
+  if (re.test(path)) return true
+  for (let i = path.indexOf('/'); i > 0; i = path.indexOf('/', i + 1)) if (re.test(path.slice(0, i))) return true
+  return false
 }
 
 /** True when the rule applies to `path`: no `files` means every file of its language. */

@@ -214,3 +214,11 @@ test('baseline: entries of rules that did not run are not stale', () => {
   const { stale } = compareBaseline([], b, undefined, ['live'])
   assert.deepEqual(stale.map(s => s.rule), ['live'])
 })
+
+test('globs: a directory pattern covers the files in it', () => {
+  assert.ok(matchGlob('src/legacy/a.ts', 'legacy'))
+  assert.ok(matchGlob('src/a.ts', 'src/'))
+  assert.ok(matchGlob('test/unit/a.spec.ts', 'test'))
+  assert.ok(!matchGlob('src/testing.ts', 'test'))
+  assert.ok(!matchGlob('src/a.ts', 'lib'))
+})
