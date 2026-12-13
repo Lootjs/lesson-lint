@@ -74,8 +74,8 @@ export function addDraft(root, path, { baseline = false, source = null, update =
     return { ok: false, reason: `${res.project.matches} existing matches in ${res.project.files} files. If they are real violations, re-run with --baseline to freeze them; if not, narrow the rule`, ...res }
   }
   const { rule, tests } = readDraft(path)
+  let lesson = null
   if (source) {
-    let lesson
     try { lesson = removeTextRule(root, source, rule.id, rule.metadata?.lesson, rule.message) } catch (e) { return { ok: false, reason: e.message, ...res } }
     rule.metadata = { ...rule.metadata, source: lesson.source, ...(rule.metadata?.lesson ? {} : { lesson: lesson.text }) }
   }
@@ -91,7 +91,8 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   }
   writeBaseline(root, b)
   if (resolve(path).startsWith(resolve(root, DIR, 'drafts'))) rmSync(path)
-  return { ok: true, id: rule.id, saved: `${DIR}/rules/${rule.id}.yml`, frozen: baseline ? res.project.matches : 0, source: source ?? null, tests: res.tests }
+  return { ok: true, id: rule.id, saved: `${DIR}/rules/${rule.id}.yml`, frozen: baseline ? res.project.matches : 0, tests: res.tests,
+    source: lesson ? { line: lesson.source, removed: lesson.text, partial: lesson.partial } : null }
 }
 
  /**
@@ -166,11 +167,31 @@ export function removeTextRule(root, source, id, lesson = null, message = '') {
     if (!best || best.score < SAME) throw new Error(`no bullet in ${m[1]} matches the lesson; pass --source ${m[1]}:LINE`)
     block = best
   }
-  const removed = lines.splice(block.start, block.end - block.start)
+  let removedText = block.text
+  const kept = lesson ? keepOtherSentences(block.text, lesson) : null
+  if (kept) {
+    // The bullet holds more guidance than this lesson: drop only the lesson's sentence(s).
+    const prefix = /^\s*(?:[-*+]|\d+\.)\s+/.exec(lines[block.start])[0]
+    lines.splice(block.start, block.end - block.start, prefix + kept.keep)
+    removedText = kept.removed
+  } else lines.splice(block.start, block.end - block.start)
   writeSection(lines, id, message)
   writeFileSync(file, lines.join(eol))
   const rel = toPosix(relative(root, file))
-  return { source: `${rel}:${block.start + 1}`, text: removed.map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') }
+  return { source: `${rel}:${block.start + 1}`, text: removedText, partial: Boolean(kept) }
+}
+
+/**
+ * Split a bullet into sentences; when the lesson matches some of them and not the others,
+ * return { keep, removed }. Null when the whole bullet is the lesson (or it has one sentence).
+ */
+export function keepOtherSentences(text, lesson) {
+  if (/(^|\s)[-*+]\s/.test(text)) return null // nested bullets: too structured to cut by sentence
+  const sentences = text.split(/(?<=[.!?])\s+(?=[\p{Lu}`*"'(])/u).filter(Boolean)
+  if (sentences.length < 2) return null
+  const hit = sentences.map(x => overlap(lesson, x) >= SAME)
+  if (hit.every(Boolean) || !hit.some(Boolean)) return null
+  return { keep: sentences.filter((_, i) => !hit[i]).join(' '), removed: sentences.filter((_, i) => hit[i]).join(' ') }
 }
 
 /** [heading line, end) of the `## Lint-enforced lessons` section; [n, n] when there is none. */

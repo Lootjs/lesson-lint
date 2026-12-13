@@ -84,8 +84,10 @@ npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
 
 - `--baseline` freezes the existing matches (`.lessons/baseline.json`); without it `add` refuses a rule with matches.
 - `--source FILE` removes the text rule it replaces from that instruction file (the bullet that matches
-  `metadata.lesson`, so copy the bullet's words there) and lists the rule id in the file's "Lint-enforced lessons"
-  section. `FILE:LINE` works too, but lines shift after every removal: a line that does not match the lesson is refused.
+  `metadata.lesson`, so copy the bullet's words there) and lists the rule in the file's "Lint-enforced lessons"
+  section. When the bullet says more than the lesson, only the matching sentence goes (`source.partial: true`);
+  check `source.removed` in the output. `FILE:LINE` works too, but lines shift after every removal: a line that
+  does not match the lesson is refused.
 - `--update` replaces a rule with the same id.
 
 Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand: a hook refuses it,

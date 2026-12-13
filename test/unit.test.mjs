@@ -222,3 +222,20 @@ test('globs: a directory pattern covers the files in it', () => {
   assert.ok(!matchGlob('src/testing.ts', 'test'))
   assert.ok(!matchGlob('src/a.ts', 'lib'))
 })
+
+test('removeTextRule drops only the lesson sentence from a bullet that says more', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { removeTextRule } = await import('../src/draft.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'll-part-'))
+  try {
+    writeFileSync(join(dir, 'CLAUDE.md'), '- Links: `<NuxtLinkLocale :to="{ name }">`; in code `navigateTo(localeRoute({ name }))`.\n  Query-only changes: `router.replace({ query })`. Never concatenate `/${locale}/...`.\n- Other.\n')
+    const r = removeTextRule(dir, 'CLAUDE.md:2', 'no-manual-locale-prefix', 'Never concatenate `/${locale}/...`.', 'Use route names.')
+    assert.equal(r.partial, true)
+    assert.equal(r.text, 'Never concatenate `/${locale}/...`.')
+    const md = readFileSync(join(dir, 'CLAUDE.md'), 'utf8')
+    assert.ok(md.startsWith('- Links: `<NuxtLinkLocale :to="{ name }">`; in code `navigateTo(localeRoute({ name }))`. Query-only changes: `router.replace({ query })`.\n- Other.\n'), md)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
