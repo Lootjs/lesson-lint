@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DIR } from './rules.mjs'
+
+const DIR = '.lessons' // not imported from rules.mjs: that loads napi
 
 // .lessons/hook.log: one JSON line per hook call that did something (it is gitignored). It answers the question a
 // rule has to justify itself with: how often did it catch the agent, and did the agent then fix the file?

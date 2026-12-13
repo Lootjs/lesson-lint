@@ -1,4 +1,6 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { extOf, LANG_EXT, toPosix } from './files.mjs'
 
 // Claude Code hooks. Each reads the hook JSON from stdin and returns { stdout, code }.
@@ -11,6 +13,24 @@ import { extOf, LANG_EXT, toPosix } from './files.mjs'
 
 const LINTABLE = new Set(Object.values(LANG_EXT).flat())
 const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/baseline\.json$/
+
+/**
+ * The lint engine (rules.mjs / scan.mjs need @ast-grep/napi). Installed as a Claude Code plugin, lesson-lint has no
+ * node_modules of its own, so it falls back to the copy installed in the project (`npm i -D lesson-lint`).
+ */
+async function engine(root, name) {
+  try {
+    return await import(`./${name}.mjs`)
+  } catch (e) {
+    if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e
+    const local = join(root, 'node_modules', 'lesson-lint', 'src', `${name}.mjs`)
+    if (existsSync(local)) return import(pathToFileURL(local).href)
+    throw new Error('the lint engine is not installed: run `npm i -D lesson-lint` in the project')
+  }
+}
+
+// Projects that never ran `lesson-lint init` are left alone: no napi load, no output.
+const hasRules = root => existsSync(join(root, '.lessons', 'rules'))
 
 export function projectRoot(input) {
   return process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
@@ -27,11 +47,11 @@ const editedFile = input => input.tool_input?.file_path ?? input.tool_input?.not
 export async function postToolUse(input) {
   const root = projectRoot(input)
   const file = relPath(root, editedFile(input))
-  if (!file || !LINTABLE.has(extOf(file)) || file.startsWith('.lessons/')) return ok()
-  const { loadRules } = await import('./rules.mjs')
+  if (!file || !LINTABLE.has(extOf(file)) || file.startsWith('.lessons/') || !hasRules(root)) return ok()
+  const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
-  const { compareBaseline, lintFile, readBaseline } = await import('./scan.mjs')
+  const { compareBaseline, lintFile, readBaseline } = await engine(root, 'scan')
   const { fresh } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
   const log = { root, session: input.session_id, file, flagged: ruleCounts(fresh) }
   if (!fresh.length) return { ...ok(), log }
@@ -41,10 +61,11 @@ export async function postToolUse(input) {
 export async function stop(input) {
   if (input.stop_hook_active) return ok()
   const root = projectRoot(input)
-  const { loadRules } = await import('./rules.mjs')
+  if (!hasRules(root)) return ok()
+  const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
-  const { changedFiles, compareBaseline, readBaseline, scan, writeBaseline } = await import('./scan.mjs')
+  const { changedFiles, compareBaseline, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
   const files = changedFiles(root)
   if (!files.length) return ok()
   const { violations, files: scanned } = scan(root, { files, rules })
@@ -89,7 +110,7 @@ export function looksLikeCorrection(prompt) {
 }
 
 export function userPromptSubmit(input) {
-  if (!looksLikeCorrection(input.prompt)) return ok()
+  if (!looksLikeCorrection(input.prompt) || !existsSync(join(projectRoot(input), '.lessons'))) return ok()
   return { log: { root: projectRoot(input), session: input.session_id, correction: true }, ...json({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',

@@ -28,7 +28,7 @@ export function cliCommand(root) {
 }
 
 export function skillText(root) {
-  return readFileSync(join(PKG_ROOT, 'skill', 'SKILL.md'), 'utf8').replaceAll('npx lesson-lint', cliCommand(root))
+  return readFileSync(join(PKG_ROOT, 'skills', 'lesson-to-rule', 'SKILL.md'), 'utf8').replaceAll('npx lesson-lint', cliCommand(root))
 }
 
 /**
@@ -36,7 +36,7 @@ export function skillText(root) {
  * the lesson-to-rule skill in .claude/skills, and the hooks in .claude/settings.json.
  * Keeps an edited skill unless `force`, and never duplicates a hook.
  */
-export function init(root, { force = false, hooks = true } = {}) {
+export function init(root, { force = false, hooks = true, skill: withSkill = true } = {}) {
   const done = []
   for (const d of ['rules', 'rule-tests', 'drafts']) mkdirSync(join(root, DIR, d), { recursive: true })
   const writeOnce = (rel, text) => {
@@ -51,7 +51,7 @@ export function init(root, { force = false, hooks = true } = {}) {
   writeOnce(`${DIR}/.gitignore`, 'drafts/\nhook.log\n')
 
   const skill = join(root, '.claude/skills/lesson-to-rule/SKILL.md')
-  if (!existsSync(skill) || force) {
+  if (!withSkill) { /* the Claude Code plugin brings the skill */ } else if (!existsSync(skill) || force) {
     mkdirSync(dirname(skill), { recursive: true })
     writeFileSync(skill, skillText(root))
     done.push('wrote .claude/skills/lesson-to-rule/SKILL.md')

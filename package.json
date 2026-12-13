@@ -24,7 +24,9 @@
   "files": [
     "bin",
     "src",
-    "skill",
+    "skills",
+    "hooks",
+    ".claude-plugin",
     "README.md",
     "LICENSE"
   ],

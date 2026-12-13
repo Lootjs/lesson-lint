@@ -6,7 +6,9 @@ const HELP = `lesson-lint: lessons from agent corrections, enforced as ast-grep 
 
 Usage: lesson-lint <command> [options]
 
-  init [--force] [--no-hooks]     set up .lessons/, the lesson-to-rule skill and Claude Code hooks
+  init [--force] [--no-hooks] [--plugin]
+                                  set up .lessons/, the lesson-to-rule skill and Claude Code hooks;
+                                  --plugin: only .lessons/ (the Claude Code plugin brings the skill and hooks)
   try <draft.yml>                 check a draft rule: schema, its examples, matches in the project (JSON)
   add <draft.yml> [--baseline] [--source FILE:LINE] [--update]
                                   save a checked draft; --baseline freezes existing matches,
@@ -31,7 +33,7 @@ try {
     args: rest,
     allowPositionals: true,
     options: {
-      root: { type: 'string' }, json: { type: 'boolean' }, force: { type: 'boolean' }, 'no-hooks': { type: 'boolean' },
+      root: { type: 'string' }, json: { type: 'boolean' }, force: { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, plugin: { type: 'boolean' },
       baseline: { type: 'boolean' }, source: { type: 'string' }, update: { type: 'boolean' },
       changed: { type: 'boolean' }, all: { type: 'boolean' }, prune: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
@@ -74,7 +76,7 @@ async function main() {
 
   if (cmd === 'init') {
     const { init } = await import('../src/init.mjs')
-    const done = init(root, { force: values.force, hooks: !values['no-hooks'] })
+    const done = init(root, { force: values.force, hooks: !values['no-hooks'] && !values.plugin, skill: !values.plugin })
     console.log(done.length ? done.join('\n') : 'already set up')
     console.log('Next: ask the agent to run the lesson-to-rule skill on a correction, or `npx lesson-lint candidates` to audit CLAUDE.md.')
     return
