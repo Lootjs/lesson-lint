@@ -119,6 +119,8 @@ test('yamlWarnings catches " #" that cuts a value, not ordinary comments', async
   const { yamlWarnings } = await import('../src/draft.mjs')
   assert.equal(yamlWarnings('note: imports from vue, #app and pinia\n').length, 1)
   assert.equal(yamlWarnings('id: x            # kebab-case\nmessage: ok # fine\nregex: "^#app"\n# comment\n').length, 0)
+  assert.equal(yamlWarnings('note: "from vue, #app and pinia"\n  - \'import { x } from #app\'\n').length, 0)
+  assert.equal(yamlWarnings('  - import { x } from vue, #app\n').length, 1)
 })
 
 test('stats: a catch is fixed when a later edit of the file in the session no longer reports it', async () => {
@@ -156,4 +158,11 @@ test('candidates: on a synthetic CLAUDE.md, code-shape directives are rules and 
   for (const c of found) assert.equal(c.verdict === 'rule', label(c) === 'yes', `${c.verdict} ${c.score}: ${c.text}`)
   assert.equal(found.filter(c => c.verdict === 'rule').length, 6)
   assert.ok(found.find(c => c.text.includes('axios')).text.includes('src/api/'), 'wrapped bullet is joined')
+})
+
+test('shapeWarnings: whole-statement import rules get a hint, specifier rules do not', async () => {
+  const { shapeWarnings } = await import('../src/draft.mjs')
+  assert.equal(shapeWarnings({ rule: { kind: 'import_statement', has: { field: 'source', regex: 'x' } } }).length, 1)
+  assert.equal(shapeWarnings({ rule: { kind: 'import_specifier', inside: { kind: 'import_statement' } } }).length, 0)
+  assert.equal(shapeWarnings({ rule: { pattern: 'console.$M($$$)' } }).length, 0)
 })

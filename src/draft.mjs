@@ -25,7 +25,7 @@ export function readDraft(path) {
 export function tryDraft(root, path) {
   const { rule, tests } = readDraft(path)
   const errors = validateRule(rule)
-  const warnings = yamlWarnings(readFileSync(path, 'utf8'))
+  const warnings = [...yamlWarnings(readFileSync(path, 'utf8')), ...shapeWarnings(rule)]
   if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, warnings, tests: null, project: null }
   const t = testRule(rule, tests)
   const matches = scanRule(root, rule)
@@ -50,8 +50,11 @@ export function tryDraft(root, path) {
 export function yamlWarnings(text) {
   const out = []
   text.split(/\r?\n/).forEach((l, i) => {
-    const m = /^\s*(?:-\s+)?([\w-]+:\s+)?([^'"\s|>&*!%@`#{\[][^#]*?\S) #(?=\S)/.exec(l)
-    if (m && !/^\s*#/.test(l)) out.push(`line ${i + 1}: " #" starts a YAML comment, so the value is cut at "${m[2].trim()}"; quote the value`)
+    if (/^\s*#/.test(l)) return
+    // The plain value after an optional "- " and "key: ". Quoted, block and flow values are not cut by " #".
+    const value = l.replace(/^\s*(?:-\s+)?/, '').replace(/^[\w-]+:(\s+|$)/, '')
+    const m = /^([^'"\s|>&*!%@`#{\[][^#]*?\S) #(?=\S)/.exec(value)
+    if (m) out.push(`line ${i + 1}: " #" starts a YAML comment, so the value is cut at "${m[1].trim()}"; quote the value`)
   })
   return out
 }
@@ -89,6 +92,16 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   writeBaseline(root, b)
   if (resolve(path).startsWith(resolve(root, DIR, 'drafts'))) rmSync(path)
   return { ok: true, id: rule.id, saved: `${DIR}/rules/${rule.id}.yml`, frozen: baseline ? res.project.matches : 0, source: source ?? null, tests: res.tests }
+}
+
+ /**
+ * The baseline counts matches per file, so one match should be one violation. A rule on a whole import statement
+ * misses `ref` added to an already frozen `import { computed } from 'vue'`.
+ */
+export function shapeWarnings(rule) {
+  const kinds = [rule?.rule?.kind, ...(rule?.rule?.any ?? []).map(r => r?.kind)]
+  if (!kinds.includes('import_statement') || JSON.stringify(rule.rule).includes('import_specifier')) return []
+  return ['The rule matches whole import statements, and the baseline counts matches per file: a name added to an import that is already frozen goes unnoticed. If each imported name is a violation, match `kind: import_specifier` with `inside: {kind: import_statement, stopBy: end, has: {field: source, regex: ...}}`.']
 }
 
 export const SECTION = '## Lint-enforced lessons'

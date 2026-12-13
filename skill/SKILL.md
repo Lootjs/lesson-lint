@@ -58,6 +58,9 @@ tests:
 - `.vue` files: rules in TypeScript/JavaScript run on each `<script>` block; Html rules run on the whole file.
 - Prefer `kind` + `has`/`regex` for imports and `pattern` for calls (`console.$M($$$)` with a `constraints` regex on `M`).
   Use `stopBy: end` with `inside`/`has` when you mean "anywhere inside".
+- One match should be one violation: the baseline counts matches per file. To ban names imported from a module,
+  match each `import_specifier` inside the `import_statement`, not the statement, or `ref` added to a frozen
+  `import { computed } from 'vue'` is not counted. Exclude type-only names with `not: {regex: '^type\s'}`.
 - Valid examples matter more than invalid ones: add the shapes that look close but are fine.
 - Quote any YAML value that contains ` #` (`note: "imports from vue, #app"`): unquoted, the rest is a comment.
   `try` warns about it in `warnings`.
