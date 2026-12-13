@@ -44,7 +44,7 @@ or name a line of CLAUDE.md. The skill has the agent:
 |---|---|
 | PostToolUse (Edit/Write) | lints the edited file; new violations go back to the agent as `decision: block` with the rule's message |
 | Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop |
-| PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/` and `baseline.json`. Rules change through a draft and `add --update`, so an agent can't loosen a rule to get past it |
+| PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`, so an agent can't loosen a rule to get past it |
 | UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists |
 
 Hook time on a 576-file Nuxt repo was 70–210 ms per edit and 170–440 ms at stop. Six live agent runs on that
@@ -65,11 +65,12 @@ files changed in the session, so an old violation the agent fixed can't come bac
 ## Commands
 
 ```
-init [--force] [--no-hooks]     set up .lessons/, the skill and the hooks
+init [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
 try <draft.yml>                 check a draft: schema, its examples, matches in the project (JSON)
 add <draft.yml> [--baseline] [--source FILE[:LINE]] [--update]
 test [id...]                    run the rules' own examples
 scan [files...] [--changed] [--all] [--json]   exits 1 on error-level violations over the baseline
+export [--format eslint,oxlint] [--check]
 baseline --prune
 list [--json]
 stats [--json]                  per rule: how often the hooks caught it, and how often the agent then fixed it
@@ -91,6 +92,47 @@ Edits from other agents, or from people, skip the hooks, so run the same rules i
 npx lesson-lint scan --changed
 ```
 
+## ESLint and oxlint
+
+The hooks use ast-grep, but the team's editor and lint step usually run ESLint or oxlint. `export` writes the same
+lessons for them, so a lesson shows up in the IDE and in the project's own `eslint` / `oxlint` run:
+
+```sh
+npx lesson-lint export --format eslint          # or oxlint, or eslint,oxlint; the choice is saved
+```
+
+```js
+// eslint.config.mjs (ESLint 10)
+import lessons from './.lessons/eslint.config.mjs'
+export default [...yourConfig, ...lessons]
+```
+
+```jsonc
+// .oxlintrc.json
+{ "extends": [".lessons/oxlint.json"] }
+```
+
+A rule is exported when its draft has `metadata.selector`: an [ESLint selector](https://eslint.org/docs/latest/extend/selectors)
+for the same nodes as the ast-grep rule. The skill asks the agent to write one. Both engines take the same
+generated plugin, `.lessons/plugin.mjs`, with one `lessons/<id>` rule per lesson that keeps the lesson's `files` / `ignores`.
+The selector has to agree with the rule:
+
+- `try`, `add` and `test` run the rule's examples through the project's ESLint. Each invalid example must give as many
+  reports as ast-grep gives matches, because the baseline counts matches.
+- `export --check` compares ESLint, and oxlint when it is installed, with ast-grep on every file of the project.
+  On a 576-file Nuxt repo with 4 rules and 288 frozen violations, both engines matched ast-grep on every file. The check took 9 s.
+
+The baseline goes along with the rules:
+
+- **ESLint:** it becomes `eslint-suppressions.json`. Only the `lessons/*` entries are written; the other rules' entries stay.
+  ESLint fails when a suppression no longer occurs, so the stop hook and `baseline --prune` rewrite the file whenever
+  they lower a count.
+- **oxlint:** it has no bulk suppressions (1.97), so a file with frozen violations has that rule off in `.lessons/oxlint.json`.
+  A new violation of that rule in that file is caught by the hooks and `lesson-lint scan`, but not by oxlint.
+
+After `add`, the generated files are rewritten. Rules with no selector, and Html/Css rules, stay ast-grep only;
+`export` lists them.
+
 ## Layout
 
 ```
@@ -101,9 +143,14 @@ npx lesson-lint scan --changed
   sgconfig.yml            points the ast-grep CLI at rules/ and rule-tests/ (not yet tested with the CLI)
   drafts/                 gitignored
   hook.log                gitignored; what `stats` reads
+  config.json             export formats
+  plugin.mjs              generated: ESLint/oxlint plugin, one rule per lesson with a selector
+  eslint.config.mjs       generated: entries to spread into eslint.config.*
+  oxlint.json             generated: config to extend from .oxlintrc.json
+eslint-suppressions.json  generated entries lessons/*: the baseline for ESLint
 ```
 
-The rules are plain ast-grep YAML, so you can drop lesson-lint and keep them.
+The rules are plain ast-grep YAML, and the exported plugin has no dependencies, so you can drop lesson-lint and keep either.
 
 ## Languages
 
@@ -127,7 +174,7 @@ not supported yet (the napi build ships only these five grammars).
 - [codemyrules](https://www.npmjs.com/package/codemyrules) compiles CLAUDE.md rules into ESLint/ast-grep rules,
   with verification, a baseline and hooks. It is the closest tool. lesson-lint differs in starting from a
   live correction, running in process (napi), locking its rules against agent edits, sweeping Bash edits at
-  stop, and handling `.vue` scripts.
+  stop, handling `.vue` scripts, and checking each exported ESLint/oxlint rule against its ast-grep rule.
 - [ast-grep](https://ast-grep.github.io) itself, and its MCP server, for writing rules by hand.
 - Factory's "lint against agent slop" approach and similar ESLint plugin sets: fixed rule sets rather than rules
   learned from your corrections.

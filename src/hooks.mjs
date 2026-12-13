@@ -12,7 +12,8 @@ import { extOf, LANG_EXT, toPosix } from './files.mjs'
 //   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill
 
 const LINTABLE = new Set(Object.values(LANG_EXT).flat())
-const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/baseline\.json$/i // case: Windows and macOS file systems ignore it
+// Rules, examples, the baseline and everything generated from them (`export`). Case: Windows and macOS file systems ignore it.
+const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/(baseline\.json|config\.json|plugin\.mjs|eslint\.config\.mjs|oxlint\.json)$|^eslint-suppressions\.json$/i
 
 /**
  * The lint engine (rules.mjs / scan.mjs need @ast-grep/napi). Installed as a Claude Code plugin, lesson-lint has no
@@ -83,7 +84,12 @@ export async function stop(input) {
   markOld(root, rules, fresh)
   // Ratchet: an old violation fixed in a changed file lowers its frozen count, so the slot cannot be reused later.
   for (const s of stale) baseline[s.rule][s.file] = s.now
-  if (stale.length) writeBaseline(root, baseline)
+  if (stale.length) {
+    writeBaseline(root, baseline)
+    // ESLint fails on suppressions that no longer occur, so the exported baseline follows the ratchet.
+    const { formats, writeExports } = await engine(root, 'export')
+    if (formats(root).length) writeExports(root)
+  }
   const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh), lowered: stale.length }
   if (!fresh.length) return { ...ok(), log }
   return { ...json({ decision: 'block', reason: report(fresh, rules) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
@@ -97,7 +103,7 @@ export function preToolUse(input) {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `${file} is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and \`npx lesson-lint add <draft> --update\`, which re-runs the rule's tests; the baseline changes only through \`npx lesson-lint add --baseline\` or \`npx lesson-lint baseline --prune\`. Change a rule only when the user asked for it.`,
+      permissionDecisionReason: `${file} is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and \`npx lesson-lint add <draft> --update\`, which re-runs the rule's tests; the baseline changes only through \`npx lesson-lint add --baseline\` or \`npx lesson-lint baseline --prune\`; the ESLint/oxlint files are regenerated from them by \`npx lesson-lint export\`. Change a rule only when the user asked for it.`,
     },
   }) }
 }

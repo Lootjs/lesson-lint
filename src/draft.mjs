@@ -4,6 +4,7 @@ import YAML from 'yaml'
 import { DIR, loadRules, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
 import { readBaseline, scanRule, writeBaseline } from './scan.mjs'
 import { toPosix } from './files.mjs'
+import { checkSelector, formats, loadEslint, notExportable, writeExports } from './export.mjs'
 
 // A draft is one YAML file: an ast-grep rule plus `tests: { valid: [...], invalid: [...] }`.
 // `try` checks it without saving; `add` saves it as .lessons/rules/<id>.yml + .lessons/rule-tests/<id>-test.yml.
@@ -28,14 +29,16 @@ export function tryDraft(root, path) {
   const warnings = [...yamlWarnings(readFileSync(path, 'utf8')), ...shapeWarnings(rule)]
   if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, warnings, tests: null, project: null }
   const t = testRule(rule, tests)
+  const selector = selectorCheck(root, rule, tests, warnings)
   const matches = scanRule(root, rule)
   const files = [...new Set(matches.map(m => m.file))]
   const existing = loadRules(root).find(r => r.id === rule.id)
   return {
     id: rule.id,
-    verdict: !t.ok ? 'fix-rule' : matches.length ? 'review-matches' : 'ready',
+    verdict: !t.ok || selector?.ok === false ? 'fix-rule' : matches.length ? 'review-matches' : 'ready',
     errors: [],
     warnings,
+    ...(selector ? { selector } : {}),
     exists: Boolean(existing),
     tests: { ok: t.ok, invalid: tests?.invalid?.length ?? 0, valid: tests?.valid?.length ?? 0, failures: t.failures },
     project: {
@@ -44,6 +47,26 @@ export function tryDraft(root, path) {
       shown: matches.slice(0, MAX_SHOWN).map(m => ({ file: m.file, line: m.line, text: oneLine(m.text) })),
     },
   }
+}
+
+/**
+ * The ESLint/oxlint selector (metadata.selector), checked on the rule's own examples with the project's ESLint.
+ * Null when there is nothing to check; a missing selector is only a warning when the project exports to ESLint/oxlint.
+ */
+function selectorCheck(root, rule, tests, warnings) {
+  const why = notExportable({ ...rule, severity: rule.severity ?? 'error', errors: [] })
+  const fmts = formats(root)
+  if (why === 'no metadata.selector') {
+    if (fmts.length) warnings.push(`This project exports lessons to ${fmts.join(' and ')}, and the rule has no metadata.selector, so only the hooks will check it. Add an ESLint selector that matches the same nodes.`)
+    return null
+  }
+  if (why) {
+    if (rule.metadata?.selector) warnings.push(`metadata.selector is ignored: ${why}`)
+    return null
+  }
+  const r = checkSelector(loadEslint(root), rule, tests)
+  if (r.skipped) warnings.push(r.skipped)
+  return r.skipped ? null : r
 }
 
 /** YAML traps that parse fine but change the value: ` #` in a plain scalar starts a comment. */
@@ -91,7 +114,9 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   }
   writeBaseline(root, b)
   if (resolve(path).startsWith(resolve(root, DIR, 'drafts'))) rmSync(path)
+  const exported = formats(root).length ? writeExports(root).written : []
   return { ok: true, id: rule.id, saved: `${DIR}/rules/${rule.id}.yml`, frozen: baseline ? res.project.matches : 0, tests: res.tests,
+    ...(exported.length ? { exported } : {}),
     source: lesson ? { line: lesson.source, removed: lesson.text, partial: lesson.partial } : null }
 }
 

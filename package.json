@@ -32,5 +32,10 @@
   ],
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "@typescript-eslint/parser": "^8.75.0",
+    "eslint": "^10.17.0",
+    "oxlint": "^1.97.0"
   }
 }

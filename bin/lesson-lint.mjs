@@ -7,9 +7,10 @@ const HELP = `lesson-lint: lessons from agent corrections, enforced as ast-grep 
 
 Usage: lesson-lint <command> [options]
 
-  init [--force] [--no-hooks] [--plugin]
+  init [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
                                   set up .lessons/, the lesson-to-rule skill and Claude Code hooks;
-                                  --plugin: only .lessons/ (the Claude Code plugin brings the skill and hooks)
+                                  --plugin: only .lessons/ (the Claude Code plugin brings the skill and hooks);
+                                  --export: also keep ESLint and/or oxlint versions of the rules (see export)
   try <draft.yml>                 check a draft rule: schema, its examples, matches in the project (JSON)
   add <draft.yml> [--baseline] [--source FILE:LINE] [--update]
                                   save a checked draft; --baseline freezes existing matches,
@@ -17,6 +18,11 @@ Usage: lesson-lint <command> [options]
   test [id...]                    run the rules' own examples
   scan [files...] [--changed] [--all] [--json]
                                   lint the project (or files); exits 1 on violations over the baseline
+  export [--format eslint,oxlint] [--check]
+                                  write the rules that have metadata.selector as an ESLint/oxlint plugin and config,
+                                  and the baseline as eslint-suppressions.json; --format also saves the choice, after
+                                  which add and the hooks keep the files current; --check compares the selectors with
+                                  the ast-grep rules on every project file
   baseline --prune                lower baseline counts to what the code has now (never raises them)
   list [--json]                   rules with their lessons and frozen counts
   stats [--json]                  what the hooks caught (.lessons/hook.log): per rule, caught and then fixed
@@ -37,6 +43,7 @@ try {
       root: { type: 'string' }, json: { type: 'boolean' }, force: { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, plugin: { type: 'boolean' },
       baseline: { type: 'boolean' }, source: { type: 'string' }, update: { type: 'boolean' },
       changed: { type: 'boolean' }, all: { type: 'boolean' }, prune: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      export: { type: 'string' }, format: { type: 'string' }, check: { type: 'boolean' },
     },
   }))
 } catch (e) {
@@ -78,6 +85,11 @@ async function main() {
   if (cmd === 'init') {
     const { init } = await import('../src/init.mjs')
     const done = init(root, { force: values.force, hooks: !values['no-hooks'] && !values.plugin, skill: !values.plugin })
+    if (values.export != null) {
+      const { setFormats, writeExports } = await import('../src/export.mjs')
+      try { setFormats(root, splitList(values.export)) } catch (e) { fail(e.message) }
+      done.push(...writeExports(root).written.map(f => `wrote ${f}`), ...wiring(splitList(values.export)))
+    }
     console.log(done.length ? done.join('\n') : 'already set up')
     console.log('Next: ask the agent to run the lesson-to-rule skill on a correction, or `npx lesson-lint candidates` to audit CLAUDE.md.')
     return
@@ -101,11 +113,18 @@ async function main() {
 
   if (cmd === 'test') {
     const { loadRules, testRule } = await import('../src/rules.mjs')
+    const { checkSelector, loadEslint } = await import('../src/export.mjs')
     const rules = loadRules(root).filter(r => !positionals.length || positionals.includes(r.id))
     let bad = 0
     for (const r of rules) {
       if (r.errors?.length) { bad++; console.log(`FAIL ${r.id} (${r.file}): ${r.errors.join('; ')}`); continue }
       const t = testRule(r, r.tests)
+      // metadata.selector (the ESLint/oxlint export) must agree with the rule on the same examples.
+      if (r.metadata?.selector && t.ok) {
+        const c = checkSelector(loadEslint(root), r, r.tests)
+        if (c.skipped) console.log(`     ${r.id}: selector not checked (${c.skipped})`)
+        else if (!c.ok) { t.ok = false; t.failures.push(...c.failures.map(f => ({ ...f, note: `selector: ${f.note}` }))) }
+      }
       if (t.ok) console.log(`ok   ${r.id} (${r.tests.invalid.length} invalid, ${r.tests.valid.length} valid)`)
       else { bad++; console.log(`FAIL ${r.id}`); for (const f of t.failures) console.log(`     ${f.kind}: ${f.note}${f.code ? `\n       ${String(f.code).split('\n').join('\n       ')}` : ''}`) }
     }
@@ -147,7 +166,65 @@ async function main() {
     for (const s of stale) b[s.rule][s.file] = s.now
     writeBaseline(root, b)
     console.log(stale.length ? stale.map(s => `${s.rule} ${s.file}: ${s.allowed} -> ${s.now}`).join('\n') : 'baseline is already tight')
+    const { formats, writeExports } = await import('../src/export.mjs')
+    if (stale.length && formats(root).length) console.log(writeExports(root).written.map(f => `wrote ${f}`).join('\n'))
     return
+  }
+
+  if (cmd === 'export') {
+    const ex = await import('../src/export.mjs')
+    if (values.format != null) { try { ex.setFormats(root, splitList(values.format)) } catch (e) { fail(e.message) } }
+    const fmts = ex.formats(root)
+    if (!fmts.length) fail('no export format: pass --format eslint, --format oxlint or --format eslint,oxlint (ast-grep rules need no export)')
+    const { exported, skipped, written } = ex.writeExports(root, fmts)
+    const { loadRules, testRule } = await import('../src/rules.mjs')
+    const rules = loadRules(root).filter(r => exported.includes(r.id))
+    const report = { formats: fmts, exported, skipped, written, examples: [], project: null }
+    // The selectors must agree with the ast-grep rules: first on the rules' own examples, then (--check) on the project.
+    const eslint = ex.loadEslint(root)
+    for (const r of rules) {
+      const c = ex.checkSelector(eslint, r, r.tests)
+      if (c.skipped) { report.examples = c.skipped; break }
+      if (!c.ok) report.examples.push({ id: r.id, failures: c.failures })
+    }
+    if (values.check) {
+      report.project = {}
+      if (eslint && eslint.ts) report.project.eslint = ex.compareOnProject(root, eslint, rules)
+      else report.project.eslint = eslint ? 'skipped: no TypeScript parser in the project' : 'skipped: ESLint is not installed in the project'
+      if (fmts.includes('oxlint')) {
+        const ox = ex.runOxlint(root)
+        if (ox.skipped) report.project.oxlint = `skipped: ${ox.skipped}`
+        else {
+          const { scan } = await import('../src/scan.mjs')
+          const { violations } = scan(root, { rules })
+          const ag = {}
+          for (const v of violations) ((ag[v.rule] ??= {})[v.file] ??= []).push(v.line)
+          const diffs = []
+          for (const r of rules) {
+            for (const file of new Set([...Object.keys(ag[r.id] ?? {}), ...Object.keys(ox.counts[r.id] ?? {})])) {
+              const a = (ag[r.id]?.[file] ?? []).sort((x, y) => x - y), o = (ox.counts[r.id]?.[file] ?? []).sort((x, y) => x - y)
+              if (a.join() !== o.join()) diffs.push({ id: r.id, file, astGrep: a, oxlint: o })
+            }
+          }
+          report.project.oxlint = diffs
+        }
+      }
+    }
+    if (values.json) out(report)
+    else {
+      console.log(written.map(f => `wrote ${f}`).join('\n'))
+      console.log(`${exported.length} rule(s) exported to ${fmts.join(', ')}${skipped.length ? `; ast-grep only: ${skipped.map(s => `${s.id} (${s.why})`).join(', ')}` : ''}`)
+      if (typeof report.examples === 'string') console.log(`examples not checked: ${report.examples}`)
+      else for (const e of report.examples) for (const f of e.failures) console.log(`SELECTOR ${e.id} ${f.kind}: ${f.note}\n    ${String(f.code).split('\n').join('\n    ')}`)
+      for (const [engine, d] of Object.entries(report.project ?? {})) {
+        if (typeof d === 'string') { console.log(`${engine} check ${d}`); continue }
+        for (const x of d) console.log(`DIFF ${engine} ${x.id} ${x.file}: ast-grep lines [${x.astGrep}], ${engine} ${x.error ? `error: ${x.error}` : `lines [${x[engine]}]`}`)
+        if (!d.length) console.log(`${engine}: same matches as the ast-grep rules on every file`)
+      }
+      for (const line of wiring(fmts)) console.log(line)
+    }
+    const bad = (Array.isArray(report.examples) && report.examples.length) || Object.values(report.project ?? {}).some(d => Array.isArray(d) && d.length)
+    process.exit(bad ? 1 : 0)
   }
 
   if (cmd === 'list') {
@@ -184,6 +261,18 @@ async function main() {
   }
 
   fail(`unknown command ${cmd}\n\n${HELP}`)
+}
+
+function splitList(s) {
+  return String(s).split(',').map(x => x.trim()).filter(Boolean)
+}
+
+/** How to plug the generated files into the project's own linter config (lesson-lint does not edit those files). */
+function wiring(fmts) {
+  const out = []
+  if (fmts.includes('eslint')) out.push("eslint: in eslint.config.*, import lessons from './.lessons/eslint.config.mjs' and add ...lessons to the exported array; eslint-suppressions.json holds the frozen violations")
+  if (fmts.includes('oxlint')) out.push('oxlint: in .oxlintrc.json, add "extends": [".lessons/oxlint.json"] (oxlint has no bulk suppressions, so files with frozen violations have the rule off)')
+  return out
 }
 
 function stdin() {

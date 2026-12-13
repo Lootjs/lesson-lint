@@ -1,6 +1,6 @@
 ---
 name: lesson-to-rule
-description: Turn a correction about how code is written ("don't import X", "use Y instead of Z", a rule in CLAUDE.md/AGENTS.md) into an ast-grep lint rule that lesson-lint checks after every edit. Use when the user corrects the same kind of code twice, asks to "make it a rule", or asks which CLAUDE.md rules could be lint rules.
+description: Turn a correction about how code is written ("don't import X", "use Y instead of Z", a rule in CLAUDE.md/AGENTS.md) into an ast-grep lint rule, optionally exported to ESLint and oxlint, that lesson-lint checks after every edit. Use when the user corrects the same kind of code twice, asks to "make it a rule", or asks which CLAUDE.md rules could be lint rules.
 ---
 
 # lesson-to-rule
@@ -62,13 +62,19 @@ tests:
   match each `import_specifier` inside the `import_statement`, not the statement, or `ref` added to a frozen
   `import { computed } from 'vue'` is not counted. Exclude type-only names with `not: {regex: '^type\s'}`.
 - Valid examples matter more than invalid ones: add the shapes that look close but are fine.
+- ESLint/oxlint export: when `.lessons/config.json` lists `eslint` or `oxlint` (or `try` warns that the rule has no
+  selector), add `metadata.selector`: an ESLint selector (ESQuery, https://eslint.org/docs/latest/extend/selectors) on the
+  ESTree AST that matches the same nodes, e.g. `"ImportDeclaration[source.value='vue'] > ImportSpecifier[importKind!='type']"`
+  or `"CallExpression[callee.object.name='console'][callee.property.name=/^(log|debug)$/]"`. It must report as many times
+  as the ast-grep rule on each example: `try` runs both through the project's ESLint and shows any mismatch under `selector`.
+  Html and Css rules have no selector; they stay ast-grep only.
 - Quote any YAML value that contains ` #` (`note: "imports from vue, #app"`): unquoted, the rest is a comment.
   `try` warns about it in `warnings`.
 
 ## 3. Check it
 
 `npx lesson-lint try .lessons/drafts/<id>.yml` prints JSON with a `verdict`:
-- `fix-rule`: schema errors or failing examples. Fix the draft and try again.
+- `fix-rule`: schema errors, failing examples, or a selector that disagrees with the rule. Fix the draft and try again.
 - `review-matches`: the examples pass and the project already has matches (`project.shown`). Read them.
   False positives: narrow the rule (`not`, `inside`, `files`, `ignores`) and add the case to `valid`.
   Real old violations: they will be frozen in the baseline, so only new code is held to the rule.
@@ -91,7 +97,8 @@ npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
 - `--update` replaces a rule with the same id.
 
 Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand: a hook refuses it,
-so every change goes through `add` and its tests.
+so every change goes through `add` and its tests. The same goes for the files `add` regenerates for ESLint/oxlint
+(`.lessons/plugin.mjs`, `.lessons/eslint.config.mjs`, `.lessons/oxlint.json`, `eslint-suppressions.json`).
 
 ## 5. Report
 
