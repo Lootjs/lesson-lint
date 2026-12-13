@@ -45,6 +45,16 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
     nonzero, identify the broken rule and still report findings from the healthy rule.
   - Surface the failure in hooks without repeated stop attempts. Keep the broken rule's baseline intact.
 
+- [ ] **LL-09 — Account for every existing match before freezing it.**
+  [`try`](../src/draft.mjs) scans the project but shows only the first matches, and `add --baseline`
+  freezes all of them at once. A rule that also hits valid code gets saved with its false positives frozen.
+  [eslint-pattern-rules](https://github.com/clirimajeti/eslint-pattern-rules/blob/HEAD/skills/eslint-pattern-rules/SKILL.md)
+  requires an explanation for every hit on real code before the rule is kept. Each false positive becomes a `valid` test and a narrower rule.
+  - List every match, or every file, in `try --json`, and have the skill mark each one as a violation
+    or a false positive before `add --baseline`.
+  - Refuse `--baseline` while a match is marked as a false positive. Test a rule that matches one real
+    violation and one valid call in the same project.
+
 ## P1 — Capture lessons and measure the result
 
 - [ ] **LL-05 — Discover lessons in project skills.** Extend [candidate discovery](../src/candidates.mjs)
@@ -65,6 +75,27 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
     and [native lint or ast-grep rules](https://github.com/clirimajeti/backend-pattern-rules).
     Revisit README claims about rule protection and shell edits, which both tools address.
     [agent-rules-bench](https://github.com/clirimajeti/agent-rules-bench) provides a reference design.
+  - Test whether a skill pointer in a diagnostic fixes more than the flagged line. Build a task around
+    an API migration with a project skill covering it and rules for only a few of the changed APIs, as in the
+    [Effect v4 example](https://dev.to/romanonthego/the-best-agent-prompt-is-a-lint-error-3kim).
+    Compare the same rules with and without `Load skill: <name>` in the message. Record whether the
+    agent loads the skill after the diagnostic, and count stale-API mistakes that no rule covers in the
+    final diff. Fixing the flagged line alone does not count as evidence.
+- [ ] **LL-10 — Prefer the project's existing linter when it can express the lesson.**
+  “Never use localStorage directly” is one `no-restricted-globals` entry in an ESLint config, and
+  “don't import db from UI” is one `no-restricted-imports` entry. A parallel ast-grep rule duplicates
+  what the team's CI already runs and misses ESLint's path resolution. When the project runs ESLint
+  and a built-in `no-restricted-*` rule or an installed plugin covers the lesson, have the skill propose
+  that config entry, scoped by `files` and with a `message`. Verify it with the project's own ESLint
+  run. Keep ast-grep for lessons the linter cannot express and for projects without one. Decide how
+  hooks, `stats` and the `Lint-enforced lessons` section track a rule that lives in the ESLint config.
+- [ ] **LL-11 — Make the rule message stand on its own before removing the prose.**
+  After `add --source` removes the bullet, the diagnostic is all a later session sees. Today any
+  `message` is accepted. Require the message to say what is wrong, what to write instead and where the
+  lesson came from (the doc line, an ADR or the correction). Consider `replacement`, `reference` and
+  `skill` fields in `metadata`, as in the [Effect v4 example](https://dev.to/romanonthego/the-best-agent-prompt-is-a-lint-error-3kim).
+  If the message does not carry the bullet's meaning, offer a one-line pointer instead of deleting it.
+  Test that a draft with a bare message such as “Forbidden” keeps the source bullet.
 
 ## P2 — Extend coverage based on observed gaps
 
