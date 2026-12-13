@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extOf, LANG_EXT, toPosix } from './files.mjs'
@@ -12,7 +12,7 @@ import { extOf, LANG_EXT, toPosix } from './files.mjs'
 //   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill
 
 const LINTABLE = new Set(Object.values(LANG_EXT).flat())
-const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/baseline\.json$/
+const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/baseline\.json$/i // case: Windows and macOS file systems ignore it
 
 /**
  * The lint engine (rules.mjs / scan.mjs need @ast-grep/napi). Installed as a Claude Code plugin, lesson-lint has no
@@ -38,11 +38,19 @@ export function projectRoot(input) {
 
 export function relPath(root, file) {
   if (!file) return null
-  const rel = toPosix(relative(root, isAbsolute(file) ? file : resolve(root, file)))
+  let abs = isAbsolute(file) ? file : resolve(root, file)
+  // On Windows the agent may spell a path in another case; baseline keys and globs use the real one.
+  if (process.platform === 'win32') {
+    try { abs = realpathSync.native(abs); root = realpathSync.native(root) } catch { /* not there: keep as given */ }
+  }
+  const rel = toPosix(relative(root, abs))
   return rel.startsWith('../') || isAbsolute(rel) ? null : rel
 }
 
-const editedFile = input => input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? null
+const editedFile = input => {
+  const p = input.tool_input?.file_path ?? input.tool_input?.notebook_path
+  return typeof p === 'string' ? p : null
+}
 
 export async function postToolUse(input) {
   const root = projectRoot(input)
@@ -68,9 +76,9 @@ export async function stop(input) {
   const { changedFiles, compareBaseline, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
   const files = changedFiles(root)
   if (!files.length) return ok()
-  const { violations, files: scanned } = scan(root, { files, rules })
+  const { violations, files: scanned, active } = scan(root, { files, rules })
   const baseline = readBaseline(root)
-  const { fresh, stale } = compareBaseline(violations, baseline, scanned)
+  const { fresh, stale } = compareBaseline(violations, baseline, scanned, active)
   // Ratchet: an old violation fixed in a changed file lowers its frozen count, so the slot cannot be reused later.
   for (const s of stale) baseline[s.rule][s.file] = s.now
   if (stale.length) writeBaseline(root, baseline)

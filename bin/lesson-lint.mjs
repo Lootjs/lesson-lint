@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const HELP = `lesson-lint: lessons from agent corrections, enforced as ast-grep lint rules.
@@ -114,10 +115,19 @@ async function main() {
 
   if (cmd === 'scan') {
     const { changedFiles, compareBaseline, readBaseline, scan } = await import('../src/scan.mjs')
-    const files = positionals.length ? positionals.map(p => p.replace(/\\/g, '/')) : values.changed ? changedFiles(root) : undefined
-    const { violations, files: scanned, rules } = scan(root, { files })
+    let files = values.changed ? changedFiles(root) : undefined
+    if (positionals.length) {
+      const { relPath } = await import('../src/hooks.mjs')
+      files = []
+      for (const p of positionals) {
+        const rel = relPath(root, resolve(p))
+        if (!rel || !existsSync(join(root, rel))) console.error(`skipped ${p}: not a file in ${root}`)
+        else files.push(rel)
+      }
+    }
+    const { violations, files: scanned, rules, active } = scan(root, { files })
     const broken = rules.filter(r => r.errors?.length)
-    const { fresh, frozen, stale } = values.all ? { fresh: violations, frozen: [], stale: [] } : compareBaseline(violations, readBaseline(root), files ? scanned : undefined)
+    const { fresh, frozen, stale } = values.all ? { fresh: violations, frozen: [], stale: [] } : compareBaseline(violations, readBaseline(root), files ? scanned : undefined, active)
     if (values.json) out({ files: scanned.length, rules: rules.length, violations: fresh, frozen: frozen.length, stale, broken: broken.map(r => ({ id: r.id, errors: r.errors })) })
     else {
       for (const r of broken) console.log(`rule ${r.id} is broken and skipped: ${r.errors.join('; ')}`)
@@ -132,7 +142,8 @@ async function main() {
     if (!values.prune) fail('baseline only supports --prune: it lowers counts to what the code has now. New violations are frozen only through `add --baseline`.')
     const { compareBaseline, readBaseline, scan, writeBaseline } = await import('../src/scan.mjs')
     const b = readBaseline(root)
-    const { stale } = compareBaseline(scan(root).violations, b)
+    const { violations, active } = scan(root)
+    const { stale } = compareBaseline(violations, b, undefined, active)
     for (const s of stale) b[s.rule][s.file] = s.now
     writeBaseline(root, b)
     console.log(stale.length ? stale.map(s => `${s.rule} ${s.file}: ${s.allowed} -> ${s.now}`).join('\n') : 'baseline is already tight')

@@ -166,3 +166,51 @@ test('shapeWarnings: whole-statement import rules get a hint, specifier rules do
   assert.equal(shapeWarnings({ rule: { kind: 'import_specifier', inside: { kind: 'import_statement' } } }).length, 0)
   assert.equal(shapeWarnings({ rule: { pattern: 'console.$M($$$)' } }).length, 0)
 })
+
+test('removeTextRule keeps what follows the section, nested bullets go with their parent, CRLF stays CRLF', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { removeTextRule } = await import('../src/draft.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'll-sec-'))
+  try {
+    const md = [
+      '# A', '', 'See ## Lint-enforced lessons below.', '',
+      '- Never import axios in components; use the api layer.', '  - e.g. `src/api/users.ts`', '- Keep functions short.', '',
+      '## Lint-enforced lessons', '', 'Hand-written note.', '', '- `old-rule`: Old message.', '',
+      '# Other top', '', 'Important text', '',
+    ].join('\r\n')
+    writeFileSync(join(dir, 'CLAUDE.md'), md)
+    removeTextRule(dir, 'CLAUDE.md', 'no-axios', 'Never import axios in components', 'Use the api layer.')
+    const out = readFileSync(join(dir, 'CLAUDE.md'), 'utf8')
+    assert.ok(!out.replace(/\r\n/g, '').includes('\n'), 'no bare LF')
+    const lines = out.split('\r\n')
+    assert.deepEqual(lines, [
+      '# A', '', 'See ## Lint-enforced lessons below.', '',
+      '- Keep functions short.', '',
+      '## Lint-enforced lessons', '', 'Hand-written note.', '', '- `old-rule`: Old message.', '- `no-axios`: Use the api layer.', '',
+      '# Other top', '', 'Important text', '',
+    ])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('globs: brace alternatives may hold wildcards', () => {
+  assert.ok(matchGlob('src/a.vue', '{*.ts,*.vue}'))
+  assert.ok(!matchGlob('src/a.js', '{*.ts,*.vue}'))
+  assert.ok(matchGlob('src/x/a.ts', 'src/{**/*.ts,b}'))
+})
+
+test('vue: a script tag attribute may contain ">"', () => {
+  const text = '<template><div/></template>\n<script setup lang="ts" generic="T extends Record<string, any>">\nconst a: T = 1\n</script>\n'
+  const [s] = vueScripts(text)
+  assert.equal(s.lang, 'TypeScript')
+  assert.equal(s.src, '\nconst a: T = 1\n')
+  assert.equal(s.line, 1)
+})
+
+test('baseline: entries of rules that did not run are not stale', () => {
+  const b = { 'off-rule': { 'a.ts': 2 }, live: { 'a.ts': 1 } }
+  const { stale } = compareBaseline([], b, undefined, ['live'])
+  assert.deepEqual(stale.map(s => s.rule), ['live'])
+})

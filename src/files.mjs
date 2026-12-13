@@ -64,14 +64,14 @@ export function sourcesFor(path, text, lang) {
   return LANG_EXT[lang]?.includes(ext) ? [{ src: text, line: 0, column: 0 }] : []
 }
 
-const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi
+const SCRIPT_RE = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/script\s*>/gi
 
 export function vueScripts(text) {
   const out = []
   for (const m of text.matchAll(SCRIPT_RE)) {
     const attrs = m[1]
     const lang = /\blang\s*=\s*["']?(\w+)/i.exec(attrs)?.[1]?.toLowerCase()
-    const start = m.index + m[0].indexOf('>') + 1
+    const start = m.index + '<script'.length + attrs.length + 1
     const before = text.slice(0, start)
     const line = before.split('\n').length - 1
     const column = start - (before.lastIndexOf('\n') + 1)

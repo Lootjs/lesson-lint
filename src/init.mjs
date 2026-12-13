@@ -63,12 +63,17 @@ export function init(root, { force = false, hooks = true, skill: withSkill = tru
     const p = join(root, '.claude/settings.json')
     let settings = {}
     if (existsSync(p)) {
-      try { settings = JSON.parse(readFileSync(p, 'utf8')) } catch (e) { throw new Error(`.claude/settings.json is not valid JSON: ${e.message}`) }
+      const text = readFileSync(p, 'utf8').replace(/^\uFEFF/, '')
+      if (text.trim()) {
+        try { settings = JSON.parse(text) } catch (e) { throw new Error(`.claude/settings.json is not valid JSON: ${e.message}`) }
+      }
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {}
     }
-    settings.hooks ??= {}
+    if (!settings.hooks || typeof settings.hooks !== 'object') settings.hooks = {}
     let added = 0
     for (const [event, matcher, name] of EVENTS) {
-      const list = (settings.hooks[event] ??= [])
+      if (!Array.isArray(settings.hooks[event])) settings.hooks[event] = settings.hooks[event] ? [settings.hooks[event]] : []
+      const list = settings.hooks[event]
       const has = list.some(g => g.hooks?.some(h => /lesson-lint(\.mjs)?["']?\s+hook\s/.test(h.command ?? '')))
       if (has) continue
       list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: hookCommand(root, name), timeout: 30 }] })

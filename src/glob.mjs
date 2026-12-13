@@ -18,7 +18,7 @@ export function globToRegExp(glob) {
     else if (c === '{') {
       const end = glob.indexOf('}', i)
       if (end < 0) { re += '\\{'; continue }
-      re += '(?:' + glob.slice(i + 1, end).split(',').map(escape).join('|') + ')'
+      re += '(?:' + glob.slice(i + 1, end).split(',').map(alt => globToRegExp(alt).source.slice(1, -1)).join('|') + ')'
       i = end
     } else if (c === '[') {
       const end = glob.indexOf(']', i)

@@ -108,7 +108,6 @@ export const SECTION = '## Lint-enforced lessons'
 const SECTION_INTRO = 'These lessons are lint rules now (`.lessons/rules/`), checked after every edit; `npx lesson-lint scan` runs them all.'
 // One line per rule, `id`: message. Agents read this file before they write code, so a short line here prevents
 // the violation instead of catching it after the edit.
-const SECTION_TEXT = entries => `${SECTION}\n\n${SECTION_INTRO}\n\n${entries.map(([id, msg]) => `- \`${id}\`: ${oneLine(String(msg ?? '').trim())}`).join('\n')}\n`
 
 /** Bullet blocks of a Markdown file: [{ start, end, text }] with 0-based [start, end) line ranges. */
 export function bullets(lines) {
@@ -117,7 +116,8 @@ export function bullets(lines) {
     if (!/^\s*([-*+]|\d+\.)\s/.test(lines[i])) continue
     const indent = /^\s*/.exec(lines[i])[0].length
     let end = i + 1
-    while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > indent && !/^\s*([-*+]|\d+\.)\s/.test(lines[end])) end++
+    // Continuation lines and nested bullets: anything indented deeper, up to a blank line.
+    while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > indent) end++
     out.push({ start: i, end, text: lines.slice(i, end).map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') })
   }
   return out
@@ -145,13 +145,17 @@ export function removeTextRule(root, source, id, lesson = null, message = '') {
   const m = /^(.+?)(?::(\d+))?$/.exec(source)
   const file = resolve(root, m[1])
   if (!existsSync(file)) throw new Error(`${m[1]} does not exist`)
-  const lines = readFileSync(file, 'utf8').split('\n')
-  const blocks = bullets(lines)
+  const raw = readFileSync(file, 'utf8')
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n'
+  const lines = raw.split(/\r?\n/)
+  // Our own section's bullets are never the text rule to remove.
+  const [secStart, secEnd] = sectionRange(lines)
+  const blocks = bullets(lines).filter(b => b.start < secStart || b.start >= secEnd)
   const best = lesson ? blocks.map(b => ({ ...b, score: overlap(lesson, b.text) })).sort((a, b) => b.score - a.score)[0] : null
   let block
   if (m[2]) {
     const i = Number(m[2]) - 1
-    block = blocks.find(b => i >= b.start && i < b.end)
+    block = blocks.filter(b => i >= b.start && i < b.end).at(-1) // the innermost bullet on that line
     if (!block) throw new Error(`${m[1]}:${m[2]} is not a list item`)
     if (lesson && overlap(lesson, block.text) < SAME) {
       const hint = best && best.score >= SAME ? ` The bullet that matches the lesson is ${m[1]}:${best.start + 1}.` : ''
@@ -163,19 +167,41 @@ export function removeTextRule(root, source, id, lesson = null, message = '') {
     block = best
   }
   const removed = lines.splice(block.start, block.end - block.start)
-  let text = lines.join('\n')
-  const at = text.indexOf(SECTION)
-  if (at < 0) text = text.replace(/\n*$/, '\n\n') + SECTION_TEXT([[id, message]])
-  else {
-    const next = text.indexOf('\n## ', at + SECTION.length)
-    const body = text.slice(at, next < 0 ? undefined : next)
-    const entries = new Map([...body.matchAll(/^- `([a-z0-9-]+)`: (.*)$/gm)].map(x => [x[1], x[2]]))
-    entries.set(id, message)
-    text = text.slice(0, at) + SECTION_TEXT([...entries]) + (next < 0 ? '' : '\n' + text.slice(next + 1))
-  }
-  writeFileSync(file, text)
+  writeSection(lines, id, message)
+  writeFileSync(file, lines.join(eol))
   const rel = toPosix(relative(root, file))
   return { source: `${rel}:${block.start + 1}`, text: removed.map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') }
+}
+
+/** [heading line, end) of the `## Lint-enforced lessons` section; [n, n] when there is none. */
+function sectionRange(lines) {
+  const head = lines.findIndex(l => l.trimEnd() === SECTION)
+  if (head < 0) return [lines.length, lines.length]
+  const end = lines.findIndex((l, i) => i > head && /^#{1,2}\s/.test(l))
+  return [head, end < 0 ? lines.length : end]
+}
+
+const OUR_BULLET = /^- `([a-z0-9-]+)`: (.*)$/
+
+/** Add or update `id` in the section, creating it at the end of the file. Other lines in the section stay. */
+function writeSection(lines, id, message) {
+  const entry = `- \`${id}\`: ${oneLine(String(message ?? '').trim())}`
+  const [head, end] = sectionRange(lines)
+  if (head === lines.length) {
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+    lines.push('', SECTION, '', SECTION_INTRO, '', entry, '')
+    return
+  }
+  const ours = []
+  for (let i = head + 1; i < end; i++) if (OUR_BULLET.test(lines[i])) ours.push(i)
+  const same = ours.find(i => OUR_BULLET.exec(lines[i])[1] === id)
+  if (same !== undefined) lines[same] = entry
+  else if (ours.length) lines.splice(ours.at(-1) + 1, 0, entry)
+  else {
+    const intro = lines.findIndex((l, i) => i > head && i < end && l.startsWith('These lessons are lint rules now'))
+    if (intro >= 0) lines.splice(intro, 1, SECTION_INTRO, '', entry)
+    else lines.splice(head + 1, 0, '', SECTION_INTRO, '', entry)
+  }
 }
 
 export function draftPathFor(root, id) {
