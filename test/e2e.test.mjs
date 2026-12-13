@@ -119,6 +119,13 @@ test('init, try, add with baseline and --source, scan, hooks', () => {
     writeFileSync(join(dir, 'src/old.ts'), "import { Button } from '@acme/ui'\n")
     assert.match(cli(dir, ['baseline', '--prune']).out, /src\/old\.ts: 2 -> 1/)
     assert.deepEqual(JSON.parse(readFileSync(join(dir, '.lessons/baseline.json'), 'utf8')), { 'no-ui-barrel': { 'src/old.ts': 1 } })
+
+    // The stop hook ratchets too: the last old violation fixed in a changed file drops its entry.
+    writeFileSync(join(dir, 'src/old.ts'), "import Button from '@acme/ui/components/Button'\n")
+    writeFileSync(join(dir, 'src/new.js'), '')
+    writeFileSync(join(dir, 'src/App.vue'), '<template><div/></template>\n')
+    assert.equal(cli(dir, ['hook', 'stop'], { cwd: dir, stop_hook_active: false }).out, '')
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, '.lessons/baseline.json'), 'utf8')), {})
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

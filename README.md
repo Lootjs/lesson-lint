@@ -46,8 +46,9 @@ violations above the baseline: a file that already had 3 frozen matches is flagg
 Most lessons describe code that already exists in the repo: "legacy, don't add new ones". On four real
 repos, the first draft rules matched 34 to 209 places each. Rewriting all of that before a rule can be
 enforced isn't realistic, so `add --baseline` writes per-file counts to `.lessons/baseline.json` (the shape
-ESLint uses for bulk suppressions). New code is held to the rule. `lesson-lint baseline --prune` lowers the
-counts as old code gets fixed and never raises them.
+ESLint uses for bulk suppressions). New code is held to the rule. Counts only go down. The stop hook lowers them for
+files changed in the session, so an old violation the agent fixed can't come back unnoticed, and
+`lesson-lint baseline --prune` does the same for the whole project.
 
 ## Commands
 

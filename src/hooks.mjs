@@ -44,12 +44,16 @@ export async function stop(input) {
   const { loadRules } = await import('./rules.mjs')
   const rules = loadRules(root)
   if (!rules.length) return ok()
-  const { changedFiles, compareBaseline, readBaseline, scan } = await import('./scan.mjs')
+  const { changedFiles, compareBaseline, readBaseline, scan, writeBaseline } = await import('./scan.mjs')
   const files = changedFiles(root)
   if (!files.length) return ok()
   const { violations, files: scanned } = scan(root, { files, rules })
-  const { fresh } = compareBaseline(violations, readBaseline(root), scanned)
-  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh) }
+  const baseline = readBaseline(root)
+  const { fresh, stale } = compareBaseline(violations, baseline, scanned)
+  // Ratchet: an old violation fixed in a changed file lowers its frozen count, so the slot cannot be reused later.
+  for (const s of stale) baseline[s.rule][s.file] = s.now
+  if (stale.length) writeBaseline(root, baseline)
+  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh), lowered: stale.length }
   if (!fresh.length) return { ...ok(), log }
   return { ...json({ decision: 'block', reason: report(fresh, rules) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
 }
