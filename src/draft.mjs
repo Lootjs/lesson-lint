@@ -73,7 +73,7 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   const { rule, tests } = readDraft(path)
   if (source) {
     let lesson
-    try { lesson = removeTextRule(root, source, rule.id, rule.metadata?.lesson) } catch (e) { return { ok: false, reason: e.message, ...res } }
+    try { lesson = removeTextRule(root, source, rule.id, rule.metadata?.lesson, rule.message) } catch (e) { return { ok: false, reason: e.message, ...res } }
     rule.metadata = { ...rule.metadata, source: lesson.source, ...(rule.metadata?.lesson ? {} : { lesson: lesson.text }) }
   }
   mkdirSync(rulesDir(root), { recursive: true })
@@ -92,7 +92,10 @@ export function addDraft(root, path, { baseline = false, source = null, update =
 }
 
 export const SECTION = '## Lint-enforced lessons'
-const SECTION_TEXT = ids => `${SECTION}\n\nThese lessons are lint rules now, checked after every edit (\`.lessons/rules/\`, run \`npx lesson-lint scan\`): ${ids.map(i => `\`${i}\``).join(', ')}.\n`
+const SECTION_INTRO = 'These lessons are lint rules now (`.lessons/rules/`), checked after every edit; `npx lesson-lint scan` runs them all.'
+// One line per rule, `id`: message. Agents read this file before they write code, so a short line here prevents
+// the violation instead of catching it after the edit.
+const SECTION_TEXT = entries => `${SECTION}\n\n${SECTION_INTRO}\n\n${entries.map(([id, msg]) => `- \`${id}\`: ${oneLine(String(msg ?? '').trim())}`).join('\n')}\n`
 
 /** Bullet blocks of a Markdown file: [{ start, end, text }] with 0-based [start, end) line ranges. */
 export function bullets(lines) {
@@ -125,7 +128,7 @@ const SAME = 0.5
  * number (lines shift after every removal) cannot delete a different rule; FILE alone finds the bullet by the lesson.
  * Returns { source, text } with the removed text.
  */
-export function removeTextRule(root, source, id, lesson = null) {
+export function removeTextRule(root, source, id, lesson = null, message = '') {
   const m = /^(.+?)(?::(\d+))?$/.exec(source)
   const file = resolve(root, m[1])
   if (!existsSync(file)) throw new Error(`${m[1]} does not exist`)
@@ -149,12 +152,13 @@ export function removeTextRule(root, source, id, lesson = null) {
   const removed = lines.splice(block.start, block.end - block.start)
   let text = lines.join('\n')
   const at = text.indexOf(SECTION)
-  if (at < 0) text = text.replace(/\n*$/, '\n\n') + SECTION_TEXT([id])
+  if (at < 0) text = text.replace(/\n*$/, '\n\n') + SECTION_TEXT([[id, message]])
   else {
     const next = text.indexOf('\n## ', at + SECTION.length)
     const body = text.slice(at, next < 0 ? undefined : next)
-    const ids = [...body.matchAll(/`([a-z0-9-]+)`/g)].map(x => x[1])
-    text = text.slice(0, at) + SECTION_TEXT([...new Set([...ids, id])]) + (next < 0 ? '' : '\n' + text.slice(next + 1))
+    const entries = new Map([...body.matchAll(/^- `([a-z0-9-]+)`: (.*)$/gm)].map(x => [x[1], x[2]]))
+    entries.set(id, message)
+    text = text.slice(0, at) + SECTION_TEXT([...entries]) + (next < 0 ? '' : '\n' + text.slice(next + 1))
   }
   writeFileSync(file, text)
   const rel = toPosix(relative(root, file))

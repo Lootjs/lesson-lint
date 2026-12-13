@@ -38,7 +38,7 @@ export function init(root, { force = false, hooks = true } = {}) {
   }
   writeOnce(`${DIR}/sgconfig.yml`, '# lesson-lint rules; also runnable with the ast-grep CLI: ast-grep scan -c .lessons/sgconfig.yml\nruleDirs: [rules]\ntestConfigs:\n  - testDir: rule-tests\n')
   writeOnce(`${DIR}/baseline.json`, '{}\n')
-  writeOnce(`${DIR}/.gitignore`, 'drafts/\n')
+  writeOnce(`${DIR}/.gitignore`, 'drafts/\nhook.log\n')
 
   const skill = join(root, '.claude/skills/lesson-to-rule/SKILL.md')
   if (!existsSync(skill) || force) {

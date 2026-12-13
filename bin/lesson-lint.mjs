@@ -16,6 +16,7 @@ Usage: lesson-lint <command> [options]
                                   lint the project (or files); exits 1 on violations over the baseline
   baseline --prune                lower baseline counts to what the code has now (never raises them)
   list [--json]                   rules with their lessons and frozen counts
+  stats [--json]                  what the hooks caught (.lessons/hook.log): per rule, caught and then fixed
   candidates [files...] [--all] [--json]
                                   directives in CLAUDE.md/AGENTS.md that look checkable by a syntax rule
   hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>
@@ -56,7 +57,12 @@ async function main() {
     let input = {}
     try { input = JSON.parse(await stdin() || '{}') } catch { /* no input: treat as empty */ }
     try {
+      const t0 = performance.now()
       const r = await fn(input)
+      if (r.log) {
+        const { logHook } = await import('../src/stats.mjs')
+        logHook(r.log.root, { hook: positionals[0], ...r.log, root: undefined, ms: Math.round(performance.now() - t0) })
+      }
       if (r.stdout) process.stdout.write(r.stdout)
       process.exit(r.code)
     } catch (e) {
@@ -142,6 +148,16 @@ async function main() {
     if (values.json) return out(rules)
     for (const r of rules) console.log(`${r.id}  ${r.severity}  ${r.message}${r.frozen ? `  (${r.frozen} frozen)` : ''}${r.errors.length ? `  BROKEN: ${r.errors.join('; ')}` : ''}${r.lesson ? `\n    lesson: ${r.lesson}` : ''}`)
     if (!rules.length) console.log('no rules yet')
+    return
+  }
+
+  if (cmd === 'stats') {
+    const { readLog, summarize } = await import('../src/stats.mjs')
+    const s = summarize(readLog(root))
+    if (values.json) return out(s)
+    console.log(`${s.edits} checked edits, ${s.stops} stop checks, ${s.denied} refused edits of .lessons/, ${s.corrections} corrections noticed` + (s.hookMs ? `; hook time median ${s.hookMs.median} ms, p95 ${s.hookMs.p95} ms` : ''))
+    for (const r of s.rules) console.log(`${r.rule}: caught ${r.caught}, fixed after feedback ${r.fixed}, still open ${r.open}, at stop ${r.atStop} (${r.files} files)`)
+    if (!s.rules.length) console.log('no rule has caught anything yet')
     return
   }
 

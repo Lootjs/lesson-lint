@@ -33,8 +33,9 @@ export async function postToolUse(input) {
   if (!rules.length) return ok()
   const { compareBaseline, lintFile, readBaseline } = await import('./scan.mjs')
   const { fresh } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
-  if (!fresh.length) return ok()
-  return json({ decision: 'block', reason: report(fresh, rules) })
+  const log = { root, session: input.session_id, file, flagged: ruleCounts(fresh) }
+  if (!fresh.length) return { ...ok(), log }
+  return { ...json({ decision: 'block', reason: report(fresh, rules) }), log }
 }
 
 export async function stop(input) {
@@ -48,21 +49,22 @@ export async function stop(input) {
   if (!files.length) return ok()
   const { violations, files: scanned } = scan(root, { files, rules })
   const { fresh } = compareBaseline(violations, readBaseline(root), scanned)
-  if (!fresh.length) return ok()
-  return json({ decision: 'block', reason: report(fresh, rules) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' })
+  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh) }
+  if (!fresh.length) return { ...ok(), log }
+  return { ...json({ decision: 'block', reason: report(fresh, rules) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
 }
 
 export function preToolUse(input) {
   const root = projectRoot(input)
   const file = relPath(root, editedFile(input))
   if (!file || !PROTECTED.test(file)) return ok()
-  return json({
+  return { log: { root, session: input.session_id, file, denied: true }, ...json({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
       permissionDecisionReason: `${file} is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and \`npx lesson-lint add <draft> --update\`, which re-runs the rule's tests; the baseline changes only through \`npx lesson-lint add --baseline\` or \`npx lesson-lint baseline --prune\`. Change a rule only when the user asked for it.`,
     },
-  })
+  }) }
 }
 
 // "don't use X", "use X instead of Y", "never call X", "не используй X", "вместо X". Tuned to stay quiet on ordinary requests.
@@ -83,12 +85,12 @@ export function looksLikeCorrection(prompt) {
 
 export function userPromptSubmit(input) {
   if (!looksLikeCorrection(input.prompt)) return ok()
-  return json({
+  return { log: { root: projectRoot(input), session: input.session_id, correction: true }, ...json({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
       additionalContext: 'lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.',
     },
-  })
+  }) }
 }
 
 function report(fresh, rules) {
@@ -104,6 +106,12 @@ function report(fresh, rules) {
   if (fresh.length > 20) lines.push(`... and ${fresh.length - 20} more (npx lesson-lint scan)`)
   lines.push('Fix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.')
   return lines.join('\n')
+}
+
+function ruleCounts(vs) {
+  const c = {}
+  for (const v of vs) c[v.rule] = (c[v.rule] ?? 0) + 1
+  return c
 }
 
 const ok = () => ({ stdout: '', code: 0 })

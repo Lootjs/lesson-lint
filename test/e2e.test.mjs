@@ -74,7 +74,7 @@ test('init, try, add with baseline and --source, scan, hooks', () => {
     const md = readFileSync(join(dir, 'CLAUDE.md'), 'utf8')
     assert.ok(!md.includes('Never import from'), md)
     assert.ok(!md.includes('`@acme/ui/components/X`.'), 'wrapped line removed too')
-    assert.match(md, /- Keep functions short\.\n\n## Lint-enforced lessons\n\n.*`no-ui-barrel`/)
+    assert.match(md, /- Keep functions short\.\n\n## Lint-enforced lessons\n\n.*\n\n- `no-ui-barrel`: Import kit components by sub-path/)
     const rule = readFileSync(join(dir, '.lessons/rules/no-ui-barrel.yml'), 'utf8')
     assert.match(rule, /source: CLAUDE.md:3/)
     assert.match(rule, /lesson: Never import from `@acme\/ui`; use the sub-path `@acme\/ui\/components\/X`\./)

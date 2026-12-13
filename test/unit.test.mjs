@@ -98,12 +98,12 @@ test('removeTextRule refuses a stale line and finds the bullet by the lesson', a
     writeFileSync(join(dir, 'AGENTS.md'), '# A\n\n- Keep functions short.\n- Never import from `@acme/ui`,\n  use sub-paths.\n- Do not use `axios` in components.\n')
     assert.throws(() => removeTextRule(dir, 'AGENTS.md:3', 'no-axios', 'Do not use axios in components'), /does not look like the lesson.*AGENTS\.md:6/s)
     assert.throws(() => removeTextRule(dir, 'AGENTS.md:1', 'x'), /not a list item/)
-    const r = removeTextRule(dir, 'AGENTS.md', 'no-axios', 'Do not use axios in components')
+    const r = removeTextRule(dir, 'AGENTS.md', 'no-axios', 'Do not use axios in components', 'Call the service layer, not axios.')
     assert.equal(r.source, 'AGENTS.md:6')
-    const r2 = removeTextRule(dir, 'AGENTS.md:5', 'no-ui-barrel', 'Never import from @acme/ui, use sub-paths')
+    const r2 = removeTextRule(dir, 'AGENTS.md:5', 'no-ui-barrel', 'Never import from @acme/ui, use sub-paths', 'Import @acme/ui components by sub-path.')
     assert.deepEqual([r2.source, r2.text], ['AGENTS.md:4', 'Never import from `@acme/ui`, use sub-paths.'])
     const md = readFileSync(join(dir, 'AGENTS.md'), 'utf8')
-    assert.equal(md, '# A\n\n- Keep functions short.\n\n## Lint-enforced lessons\n\nThese lessons are lint rules now, checked after every edit (`.lessons/rules/`, run `npx lesson-lint scan`): `no-axios`, `no-ui-barrel`.\n')
+    assert.equal(md, '# A\n\n- Keep functions short.\n\n## Lint-enforced lessons\n\nThese lessons are lint rules now (`.lessons/rules/`), checked after every edit; `npx lesson-lint scan` runs them all.\n\n- `no-axios`: Call the service layer, not axios.\n- `no-ui-barrel`: Import @acme/ui components by sub-path.\n')
     assert.throws(() => removeTextRule(dir, 'AGENTS.md', 'z', 'something unrelated entirely here'), /no bullet/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -114,4 +114,26 @@ test('yamlWarnings catches " #" that cuts a value, not ordinary comments', async
   const { yamlWarnings } = await import('../src/draft.mjs')
   assert.equal(yamlWarnings('note: imports from vue, #app and pinia\n').length, 1)
   assert.equal(yamlWarnings('id: x            # kebab-case\nmessage: ok # fine\nregex: "^#app"\n# comment\n').length, 0)
+})
+
+test('stats: a catch is fixed when a later edit of the file in the session no longer reports it', async () => {
+  const { summarize } = await import('../src/stats.mjs')
+  const e = (session, file, flagged, ms = 200) => ({ hook: 'post-tool-use', session, file, flagged, ms })
+  const s = summarize([
+    e('s1', 'a.vue', { 'no-barrel': 1 }),
+    e('s1', 'a.vue', { 'no-barrel': 1 }), // still there: not a second catch
+    e('s1', 'b.ts', {}),
+    e('s1', 'a.vue', {}), // fixed
+    e('s1', 'c.ts', { 'no-barrel': 2, 'no-log': 1 }),
+    e('s2', 'c.ts', {}), // another session: does not count as a fix
+    { hook: 'stop', session: 's1', flagged: { 'no-log': 1 }, ms: 400 },
+    { hook: 'pre-tool-use', denied: true },
+    { hook: 'user-prompt-submit', correction: true },
+  ])
+  assert.deepEqual([s.edits, s.stops, s.denied, s.corrections], [6, 1, 1, 1])
+  const barrel = s.rules.find(r => r.rule === 'no-barrel')
+  assert.deepEqual([barrel.caught, barrel.fixed, barrel.open, barrel.files], [2, 1, 1, 2])
+  const log = s.rules.find(r => r.rule === 'no-log')
+  assert.deepEqual([log.caught, log.fixed, log.open, log.atStop], [1, 0, 1, 1])
+  assert.equal(s.hookMs.median, 200)
 })
