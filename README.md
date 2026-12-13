@@ -50,7 +50,8 @@ or name a line of CLAUDE.md. The skill has the agent:
 Hook time on a 576-file Nuxt repo was 70–210 ms per edit and 170–440 ms at stop. Six live agent runs on that
 repo, including a correction turned into a rule by the agent and a violation it fixed after the hook's report, are in
 [docs/live-runs.md](docs/live-runs.md). The hooks only report
-violations above the baseline: a file that already had 3 frozen matches is flagged when it gets a 4th.
+violations above the baseline: a file that already had 3 frozen matches is flagged when it gets a 4th, and
+the report names the new match. Matches also present in the committed file are listed as frozen.
 
 ## The baseline
 
