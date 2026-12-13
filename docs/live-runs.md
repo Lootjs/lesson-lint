@@ -23,3 +23,25 @@ What this shows, and what it doesn't:
   the matches itself and narrowed the rule correctly.
 - The pointer section in AGENTS.md did some of the work before any hook fired (run 1).
 - These are six runs on one repo with one model. They show the loop can work, not how often it does.
+
+## Run 7: audit of an instruction file (a second private Nuxt app)
+
+Prompt: "Which rules in our CLAUDE.md / AGENTS.md could be lint rules? Pick the best one, turn it into a rule,
+freeze existing violations, and tell me what you rejected and why." Sonnet, 16 turns, 49 s, $0.31.
+
+- The agent ran `candidates` and then grepped the code for each of them. It picked "never concatenate
+  `/${locale}/...`" and wrote a `template_string` rule scoped to `app/**`. `try` found 6 real matches in
+  3 files, and `add --baseline` froze them.
+- It rejected 8 candidates, each for a reason that holds: "no `new Date()` in render paths" needs data flow
+  and has about 50 legitimate calls; the Options API ban has 0 hits; "bare `$fetch` in setup" depends on
+  control flow; the layer import rule fits `eslint-plugin-boundaries` better; and so on.
+- The finding: the lesson was one sentence of a four-sentence bullet, and `--source` removed the whole bullet.
+  The agent noticed and put the other three sentences back. `add` now removes only the matching sentence and
+  reports `source.partial`. Re-running `add` on the same file removed exactly that sentence.
+
+## Run 8: as a plugin
+
+`claude --plugin-dir <a copy of lesson-lint without node_modules>` on a small project with `lesson-lint` in its
+own `node_modules`. The skill appeared as `lesson-lint:lesson-to-rule`. The plugin's hooks ran on every edit,
+taking 69 ms, and on stop, taking 123 ms, with the engine loaded from the project. The agent wrote the sub-path
+import on the first try, after reading the pointer section in CLAUDE.md.
