@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DIR } from './rules.mjs'
@@ -14,11 +14,21 @@ const EVENTS = [
   ['UserPromptSubmit', null, 'user-prompt-submit'],
 ]
 
+const installedIn = root => toPosix(relative(root, BIN)).startsWith('node_modules/')
+
 /** The hook command: through $CLAUDE_PROJECT_DIR when lesson-lint is installed in the project, else an absolute path. */
 export function hookCommand(root, event) {
-  const rel = toPosix(relative(root, BIN))
-  const bin = rel.startsWith('node_modules/') ? `"$CLAUDE_PROJECT_DIR"/${rel}` : `"${toPosix(BIN)}"`
+  const bin = installedIn(root) ? `"$CLAUDE_PROJECT_DIR"/${toPosix(relative(root, BIN))}` : `"${toPosix(BIN)}"`
   return `node ${bin} hook ${event}`
+}
+
+/** How the agent should run the CLI here: `npx lesson-lint` only works when the package is installed in the project. */
+export function cliCommand(root) {
+  return installedIn(root) ? 'npx lesson-lint' : `node "${toPosix(BIN)}"`
+}
+
+export function skillText(root) {
+  return readFileSync(join(PKG_ROOT, 'skill', 'SKILL.md'), 'utf8').replaceAll('npx lesson-lint', cliCommand(root))
 }
 
 /**
@@ -43,9 +53,9 @@ export function init(root, { force = false, hooks = true } = {}) {
   const skill = join(root, '.claude/skills/lesson-to-rule/SKILL.md')
   if (!existsSync(skill) || force) {
     mkdirSync(dirname(skill), { recursive: true })
-    copyFileSync(join(PKG_ROOT, 'skill', 'SKILL.md'), skill)
+    writeFileSync(skill, skillText(root))
     done.push('wrote .claude/skills/lesson-to-rule/SKILL.md')
-  } else if (readFileSync(skill, 'utf8') !== readFileSync(join(PKG_ROOT, 'skill', 'SKILL.md'), 'utf8')) {
+  } else if (readFileSync(skill, 'utf8') !== skillText(root)) {
     done.push('kept your edited .claude/skills/lesson-to-rule/SKILL.md (use --force to replace it)')
   }
 

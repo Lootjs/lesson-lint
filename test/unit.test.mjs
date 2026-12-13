@@ -70,6 +70,9 @@ test('correction detector', () => {
     'не используй axios напрямую, бери сервис',
     'вместо moment используй dayjs',
     'используй NuxtLinkLocale, а не NuxtLink',
+    'Stop leaving console.log calls in this codebase',
+    'make this a lint rule so it sticks',
+    'хватит оставлять console.log, сделай это правилом',
   ]
   const no = [
     'add a button to the header',

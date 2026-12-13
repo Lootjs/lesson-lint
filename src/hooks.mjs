@@ -69,10 +69,11 @@ export function preToolUse(input) {
 
 // "don't use X", "use X instead of Y", "never call X", "не используй X", "вместо X". Tuned to stay quiet on ordinary requests.
 const CORRECTION = [
-  /\b(don'?t|do not|never|stop|avoid|no more)\s+(use|using|call|calling|import|importing|write|writing|add|adding|put|putting)\b/i,
+  /\b(don'?t|do not|never|stop|avoid|no more)\s+(use|using|call|calling|import|importing|write|writing|add|adding|put|putting|leave|leaving|hardcode|hardcoding)\b/i,
+  /\b(make|turn)\s+(this|that|it)\s+(into\s+)?a\s+(lint\s+)?rule\b|\blint rule\b/i,
   /\b(use|prefer|import)\b[^.?!\n]{1,60}\b(instead of|rather than|not)\b/i,
   /\binstead of\b[^.?!\n]{1,60}\b(use|call|import)\b/i,
-  /(не\s+(используй|используйте|пиши|пишите|вызывай|импортируй|импортируйте|добавляй|применяй|делай так)|никогда не|перестань|хватит\s+(использовать|писать)|вместо\s+\S+\s+(используй|пиши|бери)|(^|\s)используй\s[^.?!\n]{1,60}[,\s]а не\s)/i,
+  /(не\s+(используй|используйте|пиши|пишите|вызывай|импортируй|импортируйте|добавляй|применяй|делай так)|никогда не|перестань|хватит\s+(использовать|писать|оставлять)|(сделай|оформи)\s+(это\s+)?(в\s+)?(lint-?|линт-?)?правил|вместо\s+\S+\s+(используй|пиши|бери)|(^|\s)используй\s[^.?!\n]{1,60}[,\s]а не\s)/i,
 ]
 
 export function looksLikeCorrection(prompt) {
