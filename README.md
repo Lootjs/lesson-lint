@@ -169,6 +169,10 @@ not supported yet (the napi build ships only these five grammars).
   tuned on the same set.
 - Claude Code only for the hooks. The CLI, the rules and `scan` work anywhere.
 
+## Project backlog
+
+The [backlog](docs/backlog.md) tracks known issues, reproduction cases and acceptance criteria.
+
 ## Related tools
 
 - [codemyrules](https://www.npmjs.com/package/codemyrules) compiles CLAUDE.md rules into ESLint/ast-grep rules,
