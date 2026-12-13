@@ -1,0 +1,74 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DIR } from './rules.mjs'
+import { toPosix } from './files.mjs'
+
+const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const BIN = join(PKG_ROOT, 'bin', 'lesson-lint.mjs')
+
+const EVENTS = [
+  ['PostToolUse', 'Edit|Write|MultiEdit', 'post-tool-use'],
+  ['PreToolUse', 'Edit|Write|MultiEdit', 'pre-tool-use'],
+  ['Stop', null, 'stop'],
+  ['UserPromptSubmit', null, 'user-prompt-submit'],
+]
+
+/** The hook command: through $CLAUDE_PROJECT_DIR when lesson-lint is installed in the project, else an absolute path. */
+export function hookCommand(root, event) {
+  const rel = toPosix(relative(root, BIN))
+  const bin = rel.startsWith('node_modules/') ? `"$CLAUDE_PROJECT_DIR"/${rel}` : `"${toPosix(BIN)}"`
+  return `node ${bin} hook ${event}`
+}
+
+/**
+ * Set up a project: .lessons/ (rules, tests, drafts, baseline, sgconfig.yml for the ast-grep CLI),
+ * the lesson-to-rule skill in .claude/skills, and the hooks in .claude/settings.json.
+ * Keeps an edited skill unless `force`, and never duplicates a hook.
+ */
+export function init(root, { force = false, hooks = true } = {}) {
+  const done = []
+  for (const d of ['rules', 'rule-tests', 'drafts']) mkdirSync(join(root, DIR, d), { recursive: true })
+  const writeOnce = (rel, text) => {
+    const p = join(root, rel)
+    if (existsSync(p)) return
+    mkdirSync(dirname(p), { recursive: true })
+    writeFileSync(p, text)
+    done.push(`created ${rel}`)
+  }
+  writeOnce(`${DIR}/sgconfig.yml`, '# lesson-lint rules; also runnable with the ast-grep CLI: ast-grep scan -c .lessons/sgconfig.yml\nruleDirs: [rules]\ntestConfigs:\n  - testDir: rule-tests\n')
+  writeOnce(`${DIR}/baseline.json`, '{}\n')
+  writeOnce(`${DIR}/.gitignore`, 'drafts/\n')
+
+  const skill = join(root, '.claude/skills/lesson-to-rule/SKILL.md')
+  if (!existsSync(skill) || force) {
+    mkdirSync(dirname(skill), { recursive: true })
+    copyFileSync(join(PKG_ROOT, 'skill', 'SKILL.md'), skill)
+    done.push('wrote .claude/skills/lesson-to-rule/SKILL.md')
+  } else if (readFileSync(skill, 'utf8') !== readFileSync(join(PKG_ROOT, 'skill', 'SKILL.md'), 'utf8')) {
+    done.push('kept your edited .claude/skills/lesson-to-rule/SKILL.md (use --force to replace it)')
+  }
+
+  if (hooks) {
+    const p = join(root, '.claude/settings.json')
+    let settings = {}
+    if (existsSync(p)) {
+      try { settings = JSON.parse(readFileSync(p, 'utf8')) } catch (e) { throw new Error(`.claude/settings.json is not valid JSON: ${e.message}`) }
+    }
+    settings.hooks ??= {}
+    let added = 0
+    for (const [event, matcher, name] of EVENTS) {
+      const list = (settings.hooks[event] ??= [])
+      const has = list.some(g => g.hooks?.some(h => /lesson-lint(\.mjs)?["']?\s+hook\s/.test(h.command ?? '')))
+      if (has) continue
+      list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: hookCommand(root, name), timeout: 30 }] })
+      added++
+    }
+    if (added) {
+      mkdirSync(dirname(p), { recursive: true })
+      writeFileSync(p, JSON.stringify(settings, null, 2) + '\n')
+      done.push(`added ${added} hook(s) to .claude/settings.json`)
+    }
+  }
+  return done
+}

@@ -1,0 +1,34 @@
+{
+  "name": "lesson-lint",
+  "version": "0.1.0",
+  "description": "Turn corrections you give a coding agent into ast-grep lint rules that Claude Code hooks check after every edit.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "claude-code",
+    "ast-grep",
+    "lint",
+    "agents",
+    "hooks"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@ast-grep/napi": "^0.51.4",
+    "yaml": "^2.9.1"
+  },
+  "bin": {
+    "lesson-lint": "bin/lesson-lint.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "skill",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}

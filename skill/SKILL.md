@@ -1,0 +1,91 @@
+---
+name: lesson-to-rule
+description: Turn a correction about how code is written ("don't import X", "use Y instead of Z", a rule in CLAUDE.md/AGENTS.md) into an ast-grep lint rule that lesson-lint checks after every edit. Use when the user corrects the same kind of code twice, asks to "make it a rule", or asks which CLAUDE.md rules could be lint rules.
+---
+
+# lesson-to-rule
+
+A text rule in CLAUDE.md is advice the agent forgets. A lint rule is checked after every edit: the `lesson-lint`
+hooks lint each edited file and send violations back to you. This skill moves a lesson from text to a rule,
+and only when a syntax pattern can really check it.
+
+Commands (run from the project root): `npx lesson-lint try <draft>`, `npx lesson-lint add <draft>`,
+`npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`.
+
+## 1. Decide whether it can be a rule
+
+A rule fits when the lesson bans or requires a concrete code shape:
+- an import (`from '@acme/ui'` barrel, `vue` imports a framework auto-imports, a legacy alias like `@/`);
+- a call or API (`console.log`, bare `$fetch` in a component, `axios` outside `src/api/`, `new Buffer()`);
+- a form (Options API, `export default`, `any`, `v-html`, an empty `catch`);
+- a place: the same pattern, but only in some files (`files:` / `ignores:` globs).
+
+It stays text when it is judgement, process or agent behaviour: "don't guess APIs", "minimum code",
+"rule of three", "ask before migrations", "read the docs first", anything that needs types or data flow.
+Say so to the user in one line and stop. A rule that cannot be precise produces false positives,
+and false positives teach agents to work around rules.
+
+To find candidates in existing instruction files: `npx lesson-lint candidates` (a heuristic; read each one).
+
+## 2. Write a draft
+
+Write `.lessons/drafts/<id>.yml`: an ast-grep rule (https://ast-grep.github.io/reference/yaml.html) plus tests.
+
+```yaml
+id: no-ds-barrel-import            # kebab-case, says what is banned
+language: TypeScript               # TypeScript | Tsx | JavaScript | Html | Css
+message: Import kit components by sub-path, e.g. '@acme/ui/components/Button'.   # what to do instead
+note: The root barrel pulls the whole kit into the bundle.                      # why (optional)
+severity: error
+files: ['src/**']                  # optional, globs from the project root
+ignores: ['**/*.test.ts']          # optional
+rule:
+  kind: import_statement
+  has:
+    field: source
+    regex: "^['\"]@acme/ui['\"]$"
+metadata:
+  lesson: "Never import from '@acme/ui', use the component sub-path."   # the user's words
+  languages: [JavaScript, Tsx]     # optional: run the same rule in more languages
+tests:
+  invalid:                         # must match (at least one)
+    - import { Button } from '@acme/ui'
+  valid:                           # must not match: include the near misses
+    - import Button from '@acme/ui/components/Button'
+    - import { theme } from '@acme/ui-theme'
+```
+
+- `.vue` files: rules in TypeScript/JavaScript run on each `<script>` block; Html rules run on the whole file.
+- Prefer `kind` + `has`/`regex` for imports and `pattern` for calls (`console.$M($$$)` with a `constraints` regex on `M`).
+  Use `stopBy: end` with `inside`/`has` when you mean "anywhere inside".
+- Valid examples matter more than invalid ones: add the shapes that look close but are fine.
+
+## 3. Check it
+
+`npx lesson-lint try .lessons/drafts/<id>.yml` prints JSON with a `verdict`:
+- `fix-rule`: schema errors or failing examples. Fix the draft and try again.
+- `review-matches`: the examples pass and the project already has matches (`project.shown`). Read them.
+  False positives: narrow the rule (`not`, `inside`, `files`, `ignores`) and add the case to `valid`.
+  Real old violations: they will be frozen in the baseline, so only new code is held to the rule.
+- `ready`: no matches in the project.
+
+## 4. Save it
+
+Ask the user before saving when there are existing matches, and show the count. Then:
+
+```
+npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md:42]
+```
+
+- `--baseline` freezes the existing matches (`.lessons/baseline.json`); without it `add` refuses a rule with matches.
+- `--source FILE:LINE` removes the text rule it replaces from that instruction file and lists the rule id
+  in the file's "Lint-enforced lessons" section. Use it when the lesson came from such a file.
+- `--update` replaces a rule with the same id.
+
+Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand: a hook refuses it,
+so every change goes through `add` and its tests.
+
+## 5. Report
+
+One or two lines: the rule id, what it bans, how many old matches were frozen, and which text rule it replaced.
+When the hook reports a violation later, fix the code. If the rule is wrong, tell the user; do not work around it.

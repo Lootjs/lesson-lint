@@ -1,0 +1,112 @@
+import { isAbsolute, relative, resolve } from 'node:path'
+import { extOf, LANG_EXT, toPosix } from './files.mjs'
+
+// Claude Code hooks. Each reads the hook JSON from stdin and returns { stdout, code }.
+// napi is loaded lazily so a hook on a file we cannot lint costs only Node's startup.
+//
+//   post-tool-use       after Edit/Write: lint the edited file, feed violations over the baseline back to the agent
+//   pre-tool-use        before Edit/Write: refuse direct edits of .lessons/rules, rule-tests and baseline.json
+//   stop                before the agent finishes: lint every changed file (catches edits made through Bash), once
+//   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill
+
+const LINTABLE = new Set(Object.values(LANG_EXT).flat())
+const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/baseline\.json$/
+
+export function projectRoot(input) {
+  return process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
+}
+
+export function relPath(root, file) {
+  if (!file) return null
+  const rel = toPosix(relative(root, isAbsolute(file) ? file : resolve(root, file)))
+  return rel.startsWith('../') || isAbsolute(rel) ? null : rel
+}
+
+const editedFile = input => input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? null
+
+export async function postToolUse(input) {
+  const root = projectRoot(input)
+  const file = relPath(root, editedFile(input))
+  if (!file || !LINTABLE.has(extOf(file)) || file.startsWith('.lessons/')) return ok()
+  const { loadRules } = await import('./rules.mjs')
+  const rules = loadRules(root)
+  if (!rules.length) return ok()
+  const { compareBaseline, lintFile, readBaseline } = await import('./scan.mjs')
+  const { fresh } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
+  if (!fresh.length) return ok()
+  return json({ decision: 'block', reason: report(fresh, rules) })
+}
+
+export async function stop(input) {
+  if (input.stop_hook_active) return ok()
+  const root = projectRoot(input)
+  const { loadRules } = await import('./rules.mjs')
+  const rules = loadRules(root)
+  if (!rules.length) return ok()
+  const { changedFiles, compareBaseline, readBaseline, scan } = await import('./scan.mjs')
+  const files = changedFiles(root)
+  if (!files.length) return ok()
+  const { violations, files: scanned } = scan(root, { files, rules })
+  const { fresh } = compareBaseline(violations, readBaseline(root), scanned)
+  if (!fresh.length) return ok()
+  return json({ decision: 'block', reason: report(fresh, rules) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' })
+}
+
+export function preToolUse(input) {
+  const root = projectRoot(input)
+  const file = relPath(root, editedFile(input))
+  if (!file || !PROTECTED.test(file)) return ok()
+  return json({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: `${file} is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and \`npx lesson-lint add <draft> --update\`, which re-runs the rule's tests; the baseline changes only through \`npx lesson-lint add --baseline\` or \`npx lesson-lint baseline --prune\`. Change a rule only when the user asked for it.`,
+    },
+  })
+}
+
+// "don't use X", "use X instead of Y", "never call X", "не используй X", "вместо X". Tuned to stay quiet on ordinary requests.
+const CORRECTION = [
+  /\b(don'?t|do not|never|stop|avoid|no more)\s+(use|using|call|calling|import|importing|write|writing|add|adding|put|putting)\b/i,
+  /\b(use|prefer|import)\b[^.?!\n]{1,60}\b(instead of|rather than|not)\b/i,
+  /\binstead of\b[^.?!\n]{1,60}\b(use|call|import)\b/i,
+  /(не\s+(используй|используйте|пиши|пишите|вызывай|импортируй|импортируйте|добавляй|применяй|делай так)|никогда не|перестань|хватит\s+(использовать|писать)|вместо\s+\S+\s+(используй|пиши|бери)|(^|\s)используй\s[^.?!\n]{1,60}[,\s]а не\s)/i,
+]
+
+export function looksLikeCorrection(prompt) {
+  const p = String(prompt ?? '').slice(0, 4000)
+  if (!p.trim()) return false
+  // Questions and long pasted text are not corrections.
+  if (p.length > 1500 || /^\s*(why|how|what|почему|как|что)\b[^\n]*\?\s*$/i.test(p)) return false
+  return CORRECTION.some(re => re.test(p))
+}
+
+export function userPromptSubmit(input) {
+  if (!looksLikeCorrection(input.prompt)) return ok()
+  return json({
+    hookSpecificOutput: {
+      hookEventName: 'UserPromptSubmit',
+      additionalContext: 'lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.',
+    },
+  })
+}
+
+function report(fresh, rules) {
+  const byRule = new Map(rules.map(r => [r.id, r]))
+  const lines = [`lesson-lint: ${fresh.length} violation(s) of rules this project learned from earlier corrections.`]
+  for (const v of fresh.slice(0, 20)) {
+    const r = byRule.get(v.rule)
+    lines.push(`- ${v.file}:${v.line} [${v.rule}] ${v.message}`)
+    lines.push(`  code: ${v.text.split('\n')[0].slice(0, 160)}`)
+    if (r?.note) lines.push(`  note: ${String(r.note).trim().split('\n').join(' ').slice(0, 300)}`)
+    if (v.allowed) lines.push(`  (this file had ${v.allowed} old violation(s) frozen in the baseline; it now has more)`)
+  }
+  if (fresh.length > 20) lines.push(`... and ${fresh.length - 20} more (npx lesson-lint scan)`)
+  lines.push('Fix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.')
+  return lines.join('\n')
+}
+
+const ok = () => ({ stdout: '', code: 0 })
+const json = o => ({ stdout: JSON.stringify(o), code: 0 })
+
+export const HOOKS = { 'post-tool-use': postToolUse, 'pre-tool-use': preToolUse, 'stop': stop, 'user-prompt-submit': userPromptSubmit }
