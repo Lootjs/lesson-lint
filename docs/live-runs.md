@@ -45,3 +45,10 @@ freeze existing violations, and tell me what you rejected and why." Sonnet, 16 t
 own `node_modules`. The skill appeared as `lesson-lint:lesson-to-rule`. The plugin's hooks ran on every edit,
 taking 69 ms, and on stop, taking 123 ms, with the engine loaded from the project. The agent wrote the sub-path
 import on the first try, after reading the pointer section in CLAUDE.md.
+
+## Run 9: the report names only the new match
+
+The same task as run 6, after the hook began comparing with HEAD. The report named `ref` as new and
+listed the committed `computed` import as frozen ("they may stay"). The agent removed `ref` from the import and
+left the old `import { computed } from 'vue'` alone: in run 6 it had removed both. `stats`: caught 1, fixed 1. Hook
+time was a median of 123 ms and a p95 of 218 ms: `git show HEAD:file` adds about 50 ms to an edit that is flagged.
