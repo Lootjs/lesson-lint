@@ -131,7 +131,9 @@ export function lintText(rules, path, text) {
  */
 export function testRule(r, tests) {
   const failures = []
-  if (!tests || !tests.invalid?.length) failures.push({ kind: 'missing', code: '', note: 'needs at least one invalid example (and preferably valid ones)' })
+  // Both kinds: an invalid example shows the rule fires, a valid one (a near miss) that it is not wider than the lesson.
+  if (!tests?.invalid?.length) failures.push({ kind: 'missing', code: '', note: 'needs at least one invalid example: code the rule must match' })
+  if (!tests?.valid?.length) failures.push({ kind: 'missing', code: '', note: 'needs at least one valid example: a near miss the rule must not match' })
   const lang = normLang(r.language)
   const fake = 'snippet' + ({ TypeScript: '.ts', Tsx: '.tsx', JavaScript: '.js', Html: '.html', Css: '.css' })[lang]
   for (const code of tests?.invalid ?? []) {

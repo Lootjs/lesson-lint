@@ -29,7 +29,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   - Preserve unrelated sentences, nested instructions and line endings. Verify the rule and test files
     were saved successfully before removing the original guidance.
 
-- [ ] **LL-03 — Reject untested or ineffective drafts.**
+- [x] **LL-03 — Reject untested or ineffective drafts.**
   A TypeScript rule with one `invalid` example, no `valid` examples and `files: ['wrong-dir/**']`
   gets a `ready` verdict even when the only source file is `app.ts`.
   - Test each defect separately. Require at least one passing example of each kind in

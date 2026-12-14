@@ -50,7 +50,7 @@ metadata:
 tests:
   invalid:                         # must match (at least one)
     - import { Button } from '@acme/ui'
-  valid:                           # must not match: include the near misses
+  valid:                           # must not match (at least one): include the near misses
     - import Button from '@acme/ui/components/Button'
     - import { theme } from '@acme/ui-theme'
 ```
@@ -74,11 +74,14 @@ tests:
 ## 3. Check it
 
 `npx lesson-lint try .lessons/drafts/<id>.yml` prints JSON with a `verdict`:
-- `fix-rule`: schema errors, failing examples, or a selector that disagrees with the rule. Fix the draft and try again.
+- `fix-rule`: schema errors, a missing or failing example (both `invalid` and `valid` need at least one), or a
+  selector that disagrees with the rule. Fix the draft and try again.
+- `no-files`: no file in the project is in the rule's `language`, `files` and `ignores` (`project.eligible: 0`), so
+  it checks nothing. Usually `files` or the language is wrong: fix it. `add --source` refuses such a rule.
 - `review-matches`: the examples pass and the project already has matches (`project.shown`). Read them.
   False positives: narrow the rule (`not`, `inside`, `files`, `ignores`) and add the case to `valid`.
   Real old violations: they will be frozen in the baseline, so only new code is held to the rule.
-- `ready`: no matches in the project.
+- `ready`: no matches in the `project.eligible` files it checked.
 
 ## 4. Save it
 

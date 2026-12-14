@@ -137,7 +137,7 @@ test('try reports a broken draft as fix-rule', () => {
   const dir = project({ 'a.ts': 'x\n' })
   try {
     mkdirSync(join(dir, '.lessons/drafts'), { recursive: true })
-    writeFileSync(join(dir, '.lessons/drafts/bad.yml'), 'id: bad\nlanguage: TypeScript\nmessage: m\nrule:\n  pattern: console.log($$$)\ntests:\n  invalid: [console.warn(1)]\n')
+    writeFileSync(join(dir, '.lessons/drafts/bad.yml'), 'id: bad\nlanguage: TypeScript\nmessage: m\nrule:\n  pattern: console.log($$$)\ntests:\n  invalid: [console.warn(1)]\n  valid: [x()]\n')
     const r = cli(dir, ['try', '.lessons/drafts/bad.yml'])
     assert.equal(r.code, 1)
     assert.equal(r.json().verdict, 'fix-rule')
@@ -385,6 +385,57 @@ test('LL-02: add --source changes the instruction file only after the rule is sa
     const md = readFileSync(join(dir, 'AGENTS.md'), 'utf8')
     assert.ok(md.startsWith('# Rules\r\n\r\n- Never use Date.now\r\n\r\n## Lint-enforced lessons\r\n'), md)
     assert.ok(!md.includes('Never use debugger'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-03: try and add reject drafts without both kinds of example, and tell a rule that checks no file', () => {
+  const AGENTS = '- Never use debugger\n'
+  const dir = project({ 'app.ts': 'x()\n', 'legacy/old.ts': 'debugger\n', 'AGENTS.md': AGENTS })
+  const draft = join(dir, '.lessons/drafts/no-debugger.yml')
+  const write = (extra, tests = 'tests:\n  invalid: [debugger]\n  valid: [x()]\n') => {
+    mkdirSync(dirname(draft), { recursive: true })
+    writeFileSync(draft, `id: no-debugger\nlanguage: TypeScript\nmessage: Remove debugger.\nrule:\n  kind: debugger_statement\n${extra}metadata:\n  lesson: Never use debugger\n${tests}`)
+  }
+  const tryIt = () => cli(dir, ['try', '.lessons/drafts/no-debugger.yml'])
+  const add = (...args) => cli(dir, ['add', '.lessons/drafts/no-debugger.yml', ...args])
+  try {
+    // Each missing kind of example on its own: try exits 1, add refuses.
+    for (const [tests, note] of [['tests:\n  invalid: [debugger]\n', /valid example/], ['tests:\n  valid: [x()]\n', /invalid example/]]) {
+      write('ignores: ["legacy/**"]\n', tests)
+      const r = tryIt()
+      assert.equal(r.code, 1)
+      assert.equal(r.json().verdict, 'fix-rule')
+      assert.deepEqual(r.json().tests.failures.map(f => f.kind), ['missing'])
+      assert.match(r.json().tests.failures[0].note, note)
+      assert.equal(add().code, 1)
+      assert.ok(!existsSync(join(dir, '.lessons/rules/no-debugger.yml')))
+    }
+
+    // `files` that match nothing, and a language the project does not have: no-files, with 0 eligible files.
+    for (const extra of ['files: ["wrong-dir/**"]\n', 'files: ["wrong-dir/**"]\nignores: ["legacy/**"]\n']) {
+      write(extra)
+      const r = tryIt().json()
+      assert.deepEqual([r.verdict, r.project.eligible, r.project.matches], ['no-files', 0, 0])
+      assert.ok(r.warnings.some(w => /No file in the project is in the rule's scope.*wrong-dir/.test(w)), r.warnings.join('\n'))
+    }
+    write('', 'tests:\n  invalid: ["a { color: red }"]\n  valid: ["a { color: blue }"]\n')
+    writeFileSync(draft, readFileSync(draft, 'utf8').replace('language: TypeScript', 'language: Css').replace('kind: debugger_statement', 'regex: red'))
+    assert.deepEqual([tryIt().json().verdict, tryIt().json().project.eligible], ['no-files', 0])
+
+    // It cannot replace the text rule; the instruction file stays as it was.
+    write('files: ["wrong-dir/**"]\n')
+    const r = add('--source', 'AGENTS.md')
+    assert.equal(r.code, 1)
+    assert.match(r.json().reason, /checks no file in the project/)
+    assert.equal(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), AGENTS)
+
+    // Zero violations in eligible files is not zero files: app.ts is checked, legacy/ is ignored.
+    write('ignores: ["legacy/**"]\n')
+    const ok = tryIt().json()
+    assert.deepEqual([ok.verdict, ok.project.eligible, ok.project.matches], ['ready', 1, 0])
+    assert.equal(add('--source', 'AGENTS.md').code, 0)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

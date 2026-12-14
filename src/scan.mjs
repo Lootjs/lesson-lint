@@ -166,14 +166,18 @@ export function scan(root, { files, rules = loadRules(root) } = {}) {
 /** Matches of a single (possibly unsaved) rule across the project, respecting its files/ignores. */
 export function scanRule(root, rule, files = listFiles(root)) {
   const out = []
-  for (const file of files) {
-    if (file.startsWith(DIR + '/') || !inScope(file, rule)) continue
-    if (!langsOf(file).some(l => ruleLangs(rule).includes(l))) continue
-    if (!existsSync(join(root, file))) continue // tracked but deleted in the working tree
+  for (const file of eligibleFiles(root, rule, files)) {
     const text = readFileSync(join(root, file), 'utf8')
     for (const m of matchText(rule, file, text)) out.push({ ...m, file })
   }
   return out
+}
+
+/** The files a rule checks: its languages, `files` and `ignores`, outside .lessons/, present in the working tree. */
+export function eligibleFiles(root, rule, files = listFiles(root)) {
+  return files.filter(file => !file.startsWith(DIR + '/') && inScope(file, rule) &&
+    langsOf(file).some(l => ruleLangs(rule).includes(l)) &&
+    existsSync(join(root, file))) // tracked but deleted in the working tree: skipped
 }
 
 /**

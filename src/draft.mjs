@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join, relative, resolve } from 'node:path'
 import YAML from 'yaml'
 import { DIR, loadRules, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
-import { freeze, readBaseline, scanRule, writeBaseline } from './scan.mjs'
-import { toPosix } from './files.mjs'
+import { eligibleFiles, freeze, readBaseline, scanRule, writeBaseline } from './scan.mjs'
+import { listFiles, toPosix } from './files.mjs'
 import { checkSelector, formats, loadEslint, notExportable, writeExports } from './export.mjs'
 
 // A draft is one YAML file: an ast-grep rule plus `tests: { valid: [...], invalid: [...] }`.
@@ -20,8 +20,10 @@ export function readDraft(path) {
 
 /**
  * Check a draft: schema, its own examples, and what it would flag in the project today.
- * verdict: 'fix-rule' (broken or examples fail), 'review-matches' (passes, but the project already has matches:
+ * verdict: 'fix-rule' (broken, examples missing or failing), 'no-files' (passes, but no file in the project is in the
+ * rule's languages, `files` and `ignores`, so it checks nothing), 'review-matches' (the project already has matches:
  * true violations to freeze with --baseline, or false positives to fix in the rule), 'ready'.
+ * project.eligible counts the files checked, so zero files and zero violations are told apart.
  */
 export function tryDraft(root, path) {
   const { rule, tests } = readDraft(path)
@@ -30,18 +32,24 @@ export function tryDraft(root, path) {
   if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, warnings, tests: null, project: null }
   const t = testRule(rule, tests)
   const selector = selectorCheck(root, rule, tests, warnings)
-  const matches = scanRule(root, rule)
+  const eligible = eligibleFiles(root, rule, listFiles(root))
+  const matches = scanRule(root, rule, eligible)
   const files = [...new Set(matches.map(m => m.file))]
   const existing = loadRules(root).find(r => r.id === rule.id)
+  if (!eligible.length) {
+    const scope = [`language ${rule.language}`, rule.files && `files ${JSON.stringify(rule.files)}`, rule.ignores && `ignores ${JSON.stringify(rule.ignores)}`].filter(Boolean).join(', ')
+    warnings.push(`No file in the project is in the rule's scope (${scope}), so it checks nothing yet. Fix the language or files, unless the rule is for files that do not exist yet.`)
+  }
   return {
     id: rule.id,
-    verdict: !t.ok || selector?.ok === false ? 'fix-rule' : matches.length ? 'review-matches' : 'ready',
+    verdict: !t.ok || selector?.ok === false ? 'fix-rule' : !eligible.length ? 'no-files' : matches.length ? 'review-matches' : 'ready',
     errors: [],
     warnings,
     ...(selector ? { selector } : {}),
     exists: Boolean(existing),
     tests: { ok: t.ok, invalid: tests?.invalid?.length ?? 0, valid: tests?.valid?.length ?? 0, failures: t.failures },
     project: {
+      eligible: eligible.length,
       matches: matches.length,
       files: files.length,
       shown: matches.slice(0, MAX_SHOWN).map(m => ({ file: m.file, line: m.line, text: oneLine(m.text) })),
@@ -93,6 +101,8 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   const res = tryDraft(root, path)
   if (res.verdict === 'fix-rule') return { ok: false, reason: 'the draft does not pass try; fix it first', ...res }
   if (res.exists && !update) return { ok: false, reason: `rule ${res.id} already exists; pass --update to replace it`, ...res }
+  // A rule that checks no file would replace the text rule with nothing.
+  if (res.verdict === 'no-files' && source) return { ok: false, reason: `the rule checks no file in the project, so it cannot replace the text rule in ${source}; fix its language or files, or add it without --source`, ...res }
   if (res.verdict === 'review-matches' && !baseline) {
     return { ok: false, reason: `${res.project.matches} existing matches in ${res.project.files} files. If they are real violations, re-run with --baseline to freeze them; if not, narrow the rule`, ...res }
   }

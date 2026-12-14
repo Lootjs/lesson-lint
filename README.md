@@ -33,7 +33,9 @@ or name a line of CLAUDE.md. The skill has the agent:
 1. decide whether the lesson can be a syntax rule at all (judgement, process and data-flow rules stay text);
 2. write `.lessons/drafts/<id>.yml`: an ast-grep rule plus `valid` / `invalid` examples;
 3. run `lesson-lint try` on the draft. This validates the schema, runs the examples and lists the rule's matches
-   in the project, so a too-wide rule shows up before it is saved;
+   in the project, so a too-wide rule shows up before it is saved. A draft needs at least one `invalid` and one
+   `valid` example, and `try` reports how many files the rule checks, so a rule whose `files` or language match
+   nothing shows up too;
 4. run `lesson-lint add`. This saves the rule and its tests, freezes existing matches with `--baseline`, and
    with `--source CLAUDE.md` removes the text rule it replaces and adds a pointer line under
    `## Lint-enforced lessons`. It removes a bullet only when that bullet holds every word of the rule's
