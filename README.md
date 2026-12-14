@@ -36,7 +36,9 @@ or name a line of CLAUDE.md. The skill has the agent:
    in the project, so a too-wide rule shows up before it is saved;
 4. run `lesson-lint add`. This saves the rule and its tests, freezes existing matches with `--baseline`, and
    with `--source CLAUDE.md` removes the text rule it replaces and adds a pointer line under
-   `## Lint-enforced lessons`.
+   `## Lint-enforced lessons`. It removes a bullet only when that bullet holds every word of the rule's
+   `metadata.lesson` and no other bullet does (one that says the lesson exactly wins), and only after the rule is
+   saved; otherwise the file stays as it was and `add` lists the candidates.
 
 ## What happens after every edit
 

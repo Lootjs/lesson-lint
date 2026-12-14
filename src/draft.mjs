@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import YAML from 'yaml'
 import { DIR, loadRules, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
@@ -97,15 +97,30 @@ export function addDraft(root, path, { baseline = false, source = null, update =
     return { ok: false, reason: `${res.project.matches} existing matches in ${res.project.files} files. If they are real violations, re-run with --baseline to freeze them; if not, narrow the rule`, ...res }
   }
   const { rule, tests } = readDraft(path)
+  // The instruction file changes last: first find the bullet (nothing written when it is missing or ambiguous), then
+  // save the rule and its tests and read them back, and only then remove the text rule they replace.
   let lesson = null
   if (source) {
-    try { lesson = removeTextRule(root, source, rule.id, rule.metadata?.lesson, rule.message) } catch (e) { return { ok: false, reason: e.message, ...res } }
+    try { lesson = planTextRule(root, source, rule.id, rule.metadata?.lesson, rule.message) } catch (e) { return { ok: false, reason: e.message, ...res } }
     rule.metadata = { ...rule.metadata, source: lesson.source, ...(rule.metadata?.lesson ? {} : { lesson: lesson.text }) }
   }
-  mkdirSync(rulesDir(root), { recursive: true })
-  mkdirSync(testsDir(root), { recursive: true })
-  writeFileSync(join(rulesDir(root), `${rule.id}.yml`), YAML.stringify(rule, { lineWidth: 0 }))
-  writeFileSync(join(testsDir(root), `${rule.id}-test.yml`), YAML.stringify({ id: rule.id, valid: tests.valid ?? [], invalid: tests.invalid ?? [] }, { lineWidth: 0 }))
+  const testsFile = { id: rule.id, valid: tests.valid ?? [], invalid: tests.invalid ?? [] }
+  const saved = [[join(rulesDir(root), `${rule.id}.yml`), rule], [join(testsDir(root), `${rule.id}-test.yml`), testsFile]]
+  // What was there before, so a failed save leaves no half-added rule behind.
+  const prior = saved.map(([file]) => { try { return readFileSync(file, 'utf8') } catch { return null } })
+  try {
+    for (const [file, value] of saved) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, YAML.stringify(value, { lineWidth: 0 }))
+      if (YAML.parse(readFileSync(file, 'utf8'))?.id !== rule.id) throw new Error(`${toPosix(relative(root, file))} did not save`)
+    }
+  } catch (e) {
+    saved.forEach(([file], i) => {
+      try { if (prior[i] == null) { if (statSync(file).isFile()) rmSync(file) } else writeFileSync(file, prior[i]) } catch { /* left as it is */ }
+    })
+    return { ok: false, reason: `${e.message}${lesson ? `; ${lesson.source} is unchanged` : ''}`, ...res }
+  }
+  if (lesson) writeFileSync(lesson.file, lesson.content)
   const b = readBaseline(root)
   delete b[rule.id]
   if (baseline && res.project.matches) b[rule.id] = freeze(scanRule(root, rule).map(m => ({ ...m, rule: rule.id })))[rule.id] ?? {}
@@ -132,23 +147,40 @@ const SECTION_INTRO = 'These lessons are lint rules now (`.lessons/rules/`), che
 // One line per rule, `id`: message. Agents read this file before they write code, so a short line here prevents
 // the violation instead of catching it after the edit.
 
-/** Bullet blocks of a Markdown file: [{ start, end, text }] with 0-based [start, end) line ranges. */
+const BULLET = /^\s*([-*+]|\d+\.)\s/
+const joinLines = ls => ls.map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '')
+
+/**
+ * Bullet blocks of a Markdown file: [{ start, end, text, own }] with 0-based [start, end) line ranges. `text` includes
+ * nested bullets, `own` stops at the first one: a list of instructions under a heading bullet is not the heading's text.
+ */
 export function bullets(lines) {
   const out = []
   for (let i = 0; i < lines.length; i++) {
-    if (!/^\s*([-*+]|\d+\.)\s/.test(lines[i])) continue
+    if (!BULLET.test(lines[i])) continue
     const indent = /^\s*/.exec(lines[i])[0].length
     let end = i + 1
     // Continuation lines and nested bullets: anything indented deeper, up to a blank line.
     while (end < lines.length && lines[end].trim() && /^\s*/.exec(lines[end])[0].length > indent) end++
-    out.push({ start: i, end, text: lines.slice(i, end).map(l => l.trim()).join(' ').replace(/^([-*+]|\d+\.)\s+/, '') })
+    let ownEnd = i + 1
+    while (ownEnd < end && !BULLET.test(lines[ownEnd])) ownEnd++
+    out.push({ start: i, end, text: joinLines(lines.slice(i, end)), own: joinLines(lines.slice(i, ownEnd)) })
   }
   return out
 }
 
-const words = s => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}_$@./#-]{4,}/gu) ?? [])
+// Words that say how strongly, not what: "Never use any" and "Never use Date.now" share only these, so they are
+// left out of the comparison. Identifiers of any length count (`any`, `fs`, `$t`).
+const FILLER = new Set(`a an the and or but nor of in on at to for from by with into as is are be been it its this that these those
+  do does don't dont not no never always avoid prefer use using used instead please must should shall can may only also all
+  we our you your they them when where if then than so such each every`.split(/\s+/)
+  .concat('не ни никогда всегда используй используйте использовать пользуйся нельзя надо нужно вместо и или а но в во на с со к по из для от до это этот эта эти мы наш наши у'.split(' ')))
 
-/** Share of the lesson's words (4+ chars) found in `text`: 1 when the lesson has none. */
+const words = s => new Set((String(s).toLowerCase().match(/[\p{L}\p{N}_$@./#'-]+/gu) ?? [])
+  .map(w => w.replace(/^[.'/#-]+|[.'/#:-]+$/g, ''))
+  .filter(w => /[\p{L}\p{N}]/u.test(w) && !FILLER.has(w)))
+
+/** Share of the lesson's words found in `text`, filler words left out: 1 when the lesson has none. */
 export function overlap(lesson, text) {
   const w = [...words(lesson)]
   if (!w.length) return 1
@@ -156,15 +188,33 @@ export function overlap(lesson, text) {
   return w.filter(x => t.has(x)).length / w.length
 }
 
-const SAME = 0.5
+// Same words in the same order, ignoring case, Markdown emphasis and punctuation.
+const norm = s => String(s).toLowerCase().replace(/[`*_~]/g, '').replace(/[^\p{L}\p{N}$@/#]+/gu, ' ').trim()
+
+/** The bullet says exactly the lesson, as a whole or as one of its sentences. */
+function exact(lesson, block) {
+  const l = norm(lesson)
+  return norm(block.own) === l || sentences(block.own).some(x => norm(x) === l)
+}
+
+const sentences = text => text.split(/(?<=[.!?;])\s+(?=[\p{Lu}`*"'(])/u).filter(Boolean)
+
+// A bullet is the lesson's when it holds every word of it (filler left out): the skill copies the bullet's words into
+// metadata.lesson. Anything looser deletes the neighbour: "Never import path" would take "Never import fs".
+const ALL = 1
+// A sentence of a longer bullet belongs to the lesson when it holds half of the lesson's words (a lesson may span two).
+const HALF = 0.5
 
 /**
- * Remove the text rule a lint rule replaces and list `id` in the file's lint section.
- * `source` is FILE:LINE or FILE. With a `lesson`, the bullet must share at least half of its words, so a stale line
- * number (lines shift after every removal) cannot delete a different rule; FILE alone finds the bullet by the lesson.
- * Returns { source, text } with the removed text.
+ * Find the text rule a lint rule replaces and work out the file without it, with `id` listed in the lint section.
+ * Writes nothing. `source` is FILE:LINE or FILE.
+ * - FILE: the bullet that says exactly the lesson wins when it is the only one. Otherwise exactly one bullet may hold
+ *   all of the lesson's words; two or more are refused with the candidates.
+ * - FILE:LINE: the bullet on that line must hold all of the lesson's words, so a stale line number (lines shift after
+ *   every removal) cannot delete a different rule.
+ * Returns { file, content, source, text, partial } with the removed text.
  */
-export function removeTextRule(root, source, id, lesson = null, message = '') {
+export function planTextRule(root, source, id, lesson = null, message = '') {
   const m = /^(.+?)(?::(\d+))?$/.exec(source)
   const file = resolve(root, m[1])
   if (!existsSync(file)) throw new Error(`${m[1]} does not exist`)
@@ -174,20 +224,24 @@ export function removeTextRule(root, source, id, lesson = null, message = '') {
   // Our own section's bullets are never the text rule to remove.
   const [secStart, secEnd] = sectionRange(lines)
   const blocks = bullets(lines).filter(b => b.start < secStart || b.start >= secEnd)
-  const best = lesson ? blocks.map(b => ({ ...b, score: overlap(lesson, b.text) })).sort((a, b) => b.score - a.score)[0] : null
+  const scored = lesson ? blocks.map(b => ({ ...b, score: overlap(lesson, b.own), exact: exact(lesson, b) })).filter(b => b.exact || b.score >= ALL) : []
+  const show = list => list.slice(0, 5).map(b => `\n  ${m[1]}:${b.start + 1}: ${b.own.slice(0, 90)}`).join('')
   let block
   if (m[2]) {
     const i = Number(m[2]) - 1
     block = blocks.filter(b => i >= b.start && i < b.end).at(-1) // the innermost bullet on that line
     if (!block) throw new Error(`${m[1]}:${m[2]} is not a list item`)
-    if (lesson && overlap(lesson, block.text) < SAME) {
-      const hint = best && best.score >= SAME ? ` The bullet that matches the lesson is ${m[1]}:${best.start + 1}.` : ''
-      throw new Error(`${m[1]}:${m[2]} does not look like the lesson (it says "${block.text.slice(0, 90)}"). Lines shift after every removal.${hint}`)
+    if (lesson && !exact(lesson, block) && overlap(lesson, block.own) < ALL) {
+      const hint = scored.length ? ` Bullets that match the lesson:${show(scored)}` : ''
+      throw new Error(`${m[1]}:${m[2]} does not look like the lesson (it says "${block.own.slice(0, 90)}"). Lines shift after every removal.${hint}`)
     }
   } else {
     if (!lesson) throw new Error('--source without :LINE needs metadata.lesson in the draft to find the bullet')
-    if (!best || best.score < SAME) throw new Error(`no bullet in ${m[1]} matches the lesson; pass --source ${m[1]}:LINE`)
-    block = best
+    const exacts = scored.filter(b => b.exact)
+    const best = exacts.length ? exacts : scored
+    if (!best.length) throw new Error(`no bullet in ${m[1]} matches the lesson: metadata.lesson must use the bullet's own words`)
+    if (best.length > 1) throw new Error(`${best.length} bullets in ${m[1]} match the lesson equally; pass --source ${m[1]}:LINE with one of them:${show(best)}`)
+    block = best[0]
   }
   let removedText = block.text
   const kept = lesson ? keepOtherSentences(block.text, lesson) : null
@@ -198,9 +252,15 @@ export function removeTextRule(root, source, id, lesson = null, message = '') {
     removedText = kept.removed
   } else lines.splice(block.start, block.end - block.start)
   writeSection(lines, id, message)
-  writeFileSync(file, lines.join(eol))
   const rel = toPosix(relative(root, file))
-  return { source: `${rel}:${block.start + 1}`, text: removedText, partial: Boolean(kept) }
+  return { file, content: lines.join(eol), source: `${rel}:${block.start + 1}`, text: removedText, partial: Boolean(kept) }
+}
+
+/** planTextRule, then write the file. Returns { source, text, partial }. */
+export function removeTextRule(root, source, id, lesson = null, message = '') {
+  const { file, content, ...plan } = planTextRule(root, source, id, lesson, message)
+  writeFileSync(file, content)
+  return plan
 }
 
 /**
@@ -209,11 +269,11 @@ export function removeTextRule(root, source, id, lesson = null, message = '') {
  */
 export function keepOtherSentences(text, lesson) {
   if (/(^|\s)[-*+]\s/.test(text)) return null // nested bullets: too structured to cut by sentence
-  const sentences = text.split(/(?<=[.!?])\s+(?=[\p{Lu}`*"'(])/u).filter(Boolean)
-  if (sentences.length < 2) return null
-  const hit = sentences.map(x => overlap(lesson, x) >= SAME)
+  const parts = text.split(/(?<=[.!?])\s+(?=[\p{Lu}`*"'(])/u).filter(Boolean)
+  if (parts.length < 2) return null
+  const hit = parts.map(x => norm(x) === norm(lesson) || overlap(lesson, x) >= HALF)
   if (hit.every(Boolean) || !hit.some(Boolean)) return null
-  return { keep: sentences.filter((_, i) => !hit[i]).join(' '), removed: sentences.filter((_, i) => hit[i]).join(' ') }
+  return { keep: parts.filter((_, i) => !hit[i]).join(' '), removed: parts.filter((_, i) => hit[i]).join(' ') }
 }
 
 /** [heading line, end) of the `## Lint-enforced lessons` section; [n, n] when there is none. */

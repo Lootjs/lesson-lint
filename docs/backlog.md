@@ -20,7 +20,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
     Preserve enough information about frozen matches to distinguish them after a commit. Document how
     existing count-only baselines migrate.
 
-- [ ] **LL-02 — Prevent `add --source` from deleting unrelated guidance.**
+- [x] **LL-02 — Prevent `add --source` from deleting unrelated guidance.**
   Put `- Never use Date.now` above `- Never use any` in `AGENTS.md`. Adding a rule with
   `metadata.lesson: Never use any` removes the first bullet because the [word overlap](../src/draft.mjs)
   ignores short tokens.

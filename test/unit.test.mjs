@@ -259,3 +259,50 @@ test('removeTextRule drops only the lesson sentence from a bullet that says more
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-02: --source picks the bullet that says the lesson, short identifiers included, and refuses a guess', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { removeTextRule } = await import('../src/draft.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'll-02-'))
+  const md = file => readFileSync(join(dir, file), 'utf8')
+  try {
+    // The backlog case: a unique exact match wins, the bullet above it stays.
+    writeFileSync(join(dir, 'AGENTS.md'), '# A\n\n- Never use Date.now\n- Never use any\n- Never import fs in components\n')
+    const r = removeTextRule(dir, 'AGENTS.md', 'no-any', 'Never use any', 'Use unknown.')
+    assert.equal(r.source, 'AGENTS.md:4')
+    assert.match(md('AGENTS.md'), /^# A\n\n- Never use Date\.now\n- Never import fs in components\n/)
+    // Short identifiers count; filler words do not. No bullet says `path`, so nothing is removed.
+    assert.throws(() => removeTextRule(dir, 'AGENTS.md', 'no-path', 'Never import path in components'), /no bullet/)
+    assert.throws(() => removeTextRule(dir, 'AGENTS.md:4', 'no-path', 'Never import path in components'), /does not look like the lesson/)
+
+    // Ambiguous: two bullets hold all of the lesson's words, neither says it exactly. The file stays as it is.
+    writeFileSync(join(dir, 'CLAUDE.md'), '- Avoid `any` in services.\n- No `any` in tests either.\n')
+    assert.throws(() => removeTextRule(dir, 'CLAUDE.md', 'no-any', 'Never use any'), /2 bullets in CLAUDE\.md match the lesson equally.*CLAUDE\.md:1: Avoid `any` in services\..*CLAUDE\.md:2: No `any` in tests either\./s)
+    assert.equal(md('CLAUDE.md'), '- Avoid `any` in services.\n- No `any` in tests either.\n')
+
+    // A stale line: refused with the candidates, the file unchanged.
+    writeFileSync(join(dir, 'RULES.md'), '- Never use Date.now\n- Keep it short.\n- Never use any\n')
+    assert.throws(() => removeTextRule(dir, 'RULES.md:1', 'no-any', 'Never use any'), /RULES\.md:1 does not look like the lesson.*RULES\.md:3: Never use any/s)
+    assert.equal(md('RULES.md'), '- Never use Date.now\n- Keep it short.\n- Never use any\n')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-02: --source keeps nested instructions, other sentences and CRLF', async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { removeTextRule } = await import('../src/draft.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'll-02-'))
+  try {
+    writeFileSync(join(dir, 'AGENTS.md'), ['- Code rules:', '  - Never use Date.now', '  - Never use any. Prefer `unknown` at boundaries.', '  - Keep files small', '- Run tests.', ''].join('\r\n'))
+    const r = removeTextRule(dir, 'AGENTS.md', 'no-any', 'Never use any', 'Use unknown.')
+    assert.deepEqual([r.source, r.text, r.partial], ['AGENTS.md:3', 'Never use any.', true])
+    const lines = readFileSync(join(dir, 'AGENTS.md'), 'utf8').split('\r\n')
+    assert.deepEqual(lines.slice(0, 5), ['- Code rules:', '  - Never use Date.now', '  - Prefer `unknown` at boundaries.', '  - Keep files small', '- Run tests.'])
+    assert.ok(!lines.some(l => l.includes('\n')), 'no bare LF')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

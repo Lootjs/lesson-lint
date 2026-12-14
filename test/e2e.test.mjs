@@ -353,3 +353,39 @@ test('LL-12: init gives hooks from an older lesson-lint the Bash matcher', () =>
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-02: add --source changes the instruction file only after the rule is saved, and never on a guess', () => {
+  const AGENTS = '# Rules\r\n\r\n- Never use Date.now\r\n- Never use debugger\r\n'
+  const dir = project({ 'src/a.ts': 'x()\n', 'AGENTS.md': AGENTS })
+  const draft = join(dir, '.lessons/drafts/no-debugger.yml')
+  const write = lesson => { mkdirSync(dirname(draft), { recursive: true }); writeFileSync(draft, `${DEBUGGER_DRAFT}metadata:\n  lesson: ${lesson}\n`) }
+  try {
+    // Two bullets hold the lesson's words: nothing is saved, the candidates are shown.
+    writeFileSync(join(dir, 'AGENTS.md'), AGENTS + '- No debugger in tests either\r\n')
+    write('No debugger')
+    let r = cli(dir, ['add', '.lessons/drafts/no-debugger.yml', '--source', 'AGENTS.md', '--json'])
+    assert.notEqual(r.code, 0)
+    assert.match(r.out + r.err, /AGENTS\.md:4: Never use debugger.*AGENTS\.md:5: No debugger in tests either/s)
+    assert.ok(!existsSync(join(dir, '.lessons/rules/no-debugger.yml')))
+    assert.equal(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), AGENTS + '- No debugger in tests either\r\n')
+
+    // The rule's test file cannot be written: the guidance stays where it was.
+    writeFileSync(join(dir, 'AGENTS.md'), AGENTS)
+    write('Never use debugger')
+    mkdirSync(join(dir, '.lessons/rule-tests/no-debugger-test.yml'), { recursive: true })
+    r = cli(dir, ['add', '.lessons/drafts/no-debugger.yml', '--source', 'AGENTS.md'])
+    assert.notEqual(r.code, 0)
+    assert.match(r.out + r.err, /AGENTS\.md:4 is unchanged/)
+    assert.equal(readFileSync(join(dir, 'AGENTS.md'), 'utf8'), AGENTS)
+
+    // Saved: only the bullet that says the lesson goes, the one above it and the CRLF stay.
+    rmSync(join(dir, '.lessons/rule-tests/no-debugger-test.yml'), { recursive: true })
+    r = cli(dir, ['add', '.lessons/drafts/no-debugger.yml', '--source', 'AGENTS.md'])
+    assert.equal(r.code, 0, r.out + r.err)
+    const md = readFileSync(join(dir, 'AGENTS.md'), 'utf8')
+    assert.ok(md.startsWith('# Rules\r\n\r\n- Never use Date.now\r\n\r\n## Lint-enforced lessons\r\n'), md)
+    assert.ok(!md.includes('Never use debugger'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
