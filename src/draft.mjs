@@ -48,6 +48,7 @@ export function tryDraft(root, path) {
     const scope = [`language ${rule.language}`, rule.files && `files ${JSON.stringify(rule.files)}`, rule.ignores && `ignores ${JSON.stringify(rule.ignores)}`].filter(Boolean).join(', ')
     warnings.push(`No file in the project is in the rule's scope (${scope}), so it checks nothing yet. Fix the language or files, unless the rule is for files that do not exist yet.`)
   }
+  if (!rule.metadata?.reason && !rule.note) warnings.push('No metadata.reason (or note): say why the rule exists, so a later maintainer can tell whether it still applies.')
   const gaps = messageGaps(rule)
   if (gaps.length) warnings.push(`The message does not stand on its own; it does not say ${gaps.join('; ')}. add --source keeps the text rule until it does.`)
   return {
@@ -136,6 +137,9 @@ export function addDraft(root, path, { baseline = false, source = null, update =
     try { lesson = planTextRule(root, source, rule.id, rule.metadata?.lesson, diagnostic(rule), { keep: gaps.length > 0, sectionIn }) } catch (e) { return { ok: false, reason: e.message, ...res } }
     rule.metadata = { ...rule.metadata, source: lesson.source, ...(rule.metadata?.lesson ? {} : { lesson: lesson.text }) }
   }
+  // When the rule was added, for `audit`; --update keeps the first date.
+  const added = rule.metadata?.added ?? loadRules(root).find(r => r.id === rule.id)?.metadata?.added ?? new Date().toISOString().slice(0, 10)
+  rule.metadata = { ...rule.metadata, added: String(added) }
   const testsFile = { id: rule.id, valid: tests.valid ?? [], invalid: tests.invalid ?? [] }
   const saved = [[join(rulesDir(root), `${rule.id}.yml`), rule], [join(testsDir(root), `${rule.id}-test.yml`), testsFile]]
   // What was there before, so a failed save leaves no half-added rule behind.

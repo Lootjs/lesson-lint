@@ -10,7 +10,7 @@ hooks lint each edited file and send violations back to you. This skill moves a 
 and only when a syntax pattern can really check it.
 
 Commands (run from the project root): `npx lesson-lint try <draft>`, `npx lesson-lint add <draft>`,
-`npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`.
+`npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`, `npx lesson-lint audit`.
 
 ## 1. Decide whether it can be a rule
 
@@ -51,6 +51,7 @@ metadata:
   replacement: "import Button from '@acme/ui/components/Button'"   # optional: what to write instead
   reference: docs/adr/012-ui-kit.md # optional: where the lesson is written down (doc line, ADR, link)
   skill: ui-kit                    # optional: a project skill that covers the lesson
+  reason: The barrel pulled 400 kB into the checkout bundle (PR 812).   # why the rule exists; `add` also sets `added`
 tests:
   invalid:                         # must match (at least one)
     - import { Button } from '@acme/ui'
@@ -129,3 +130,7 @@ refuses or restores it, so every change goes through `add` and its tests. The sa
 
 One or two lines: the rule id, what it bans, how many old matches were frozen, and which text rule it replaced.
 When the hook reports a violation later, fix the code. If the rule is wrong, tell the user; do not work around it.
+
+`npx lesson-lint audit [--days N]` lists rules worth a second look: no catch for N days (default 90), catches
+the agent mostly left unfixed, frozen matches that stopped going down, and rules with no `reason`. It changes
+nothing; show the list to the user, who decides whether to remove or relax a rule.

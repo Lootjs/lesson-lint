@@ -583,3 +583,34 @@ test('LL-11: add --source removes the prose only when the message stands on its 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-15: add records the date, and audit reads the baseline history without changing anything', () => {
+  const dir = project({ 'src/a.ts': 'debugger\ndebugger\n' })
+  const draft = join(dir, '.lessons/drafts/no-debugger.yml')
+  mkdirSync(dirname(draft), { recursive: true })
+  writeFileSync(draft, 'id: no-debugger\nlanguage: TypeScript\nmessage: Remove debugger statements.\nrule:\n  kind: debugger_statement\nmetadata:\n  lesson: Never leave debugger\ntests:\n  invalid: [debugger]\n  valid: [x()]\nreview:\n  src/a.ts: violation\n')
+  try {
+    assert.ok(cli(dir, ['try', '.lessons/drafts/no-debugger.yml']).json().warnings.some(w => /No metadata\.reason/.test(w)))
+    assert.equal(cli(dir, ['add', '.lessons/drafts/no-debugger.yml', '--baseline']).code, 0)
+    const saved = readFileSync(join(dir, '.lessons/rules/no-debugger.yml'), 'utf8')
+    assert.match(saved, new RegExp(`added: "?${new Date().toISOString().slice(0, 10)}`))
+    // Committed 200 days ago, untouched since: the frozen matches are stuck.
+    const old = new Date(Date.now() - 200 * 864e5).toISOString()
+    const env = { ...process.env, GIT_AUTHOR_DATE: old, GIT_COMMITTER_DATE: old }
+    execFileSync('git', ['add', '-A'], { cwd: dir })
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'rule'], { cwd: dir, env })
+    const before = readFileSync(join(dir, '.lessons/rules/no-debugger.yml'), 'utf8')
+    const a = cli(dir, ['audit', '--json']).json()
+    const r = a.rules.find(x => x.id === 'no-debugger')
+    assert.deepEqual([r.frozen, r.frozenThen], [2, 2])
+    assert.deepEqual(r.findings.map(f => f.split(':')[0]), ['stuck', 'no reason'])
+    assert.equal(a.logSince, null)
+    const text = cli(dir, ['audit', '--days', '30'])
+    assert.match(text.out, /no hook log/)
+    assert.match(text.out, /1 of 1 rule\(s\) worth a look over 30 days/)
+    assert.equal(readFileSync(join(dir, '.lessons/rules/no-debugger.yml'), 'utf8'), before)
+    assert.equal(cli(dir, ['audit', '--days', 'x']).code, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

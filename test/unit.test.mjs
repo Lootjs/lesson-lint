@@ -344,3 +344,43 @@ test('LL-11: messageGaps and diagnostic', async () => {
   assert.equal(diagnostic({ message: 'No moment.', metadata: { replacement: 'dayjs.', reference: 'ADR-3', skill: 'dates' } }), 'No moment. Instead: dayjs. See ADR-3. Load skill: dates.')
   assert.equal(diagnostic({ message: 'Use dayjs (ADR-3)', metadata: { replacement: 'dayjs', reference: 'ADR-3' } }), 'Use dayjs (ADR-3)')
 })
+
+test('LL-15: auditRules finds quiet, worked-around, stuck and unexplained rules', async () => {
+  const { auditRules } = await import('../src/audit.mjs')
+  const now = new Date('2026-12-01T00:00:00Z')
+  const at = d => new Date(`2026-${d}T12:00:00Z`).toISOString()
+  const edit = (d, session, file, flagged) => ({ at: at(d), hook: 'post-tool-use', session, file, flagged })
+  const log = [
+    { at: at('06-01'), hook: 'stop', flagged: {} },
+    // old-quiet: caught once in July, not in the last 90 days.
+    edit('07-01', 's1', 'a.ts', { 'old-quiet': 1 }), edit('07-01', 's1', 'a.ts', {}),
+    // ignored: caught in 4 sessions, fixed in one.
+    ...['s2', 's3', 's4'].map(s => edit('11-20', s, 'b.ts', { ignored: 1 })),
+    edit('11-21', 's5', 'c.ts', { ignored: 1 }), edit('11-21', 's5', 'c.ts', {}),
+    // fine: caught and fixed recently.
+    edit('11-25', 's6', 'd.ts', { fine: 1 }), edit('11-25', 's6', 'd.ts', {}),
+  ]
+  const rule = (id, metadata = {}) => ({ id, metadata: { reason: 'r', ...metadata }, errors: [] })
+  const rules = [
+    rule('old-quiet', { added: '2026-05-01' }),
+    rule('new-quiet', { added: '2026-11-20' }),
+    rule('ignored', { added: '2026-05-01' }),
+    rule('fine', { added: '2026-05-01' }),
+    rule('stuck', { added: '2026-05-01' }),
+    { id: 'no-why', metadata: { added: '2026-11-30' }, errors: [] },
+    { id: 'note-why', note: 'explained', metadata: { added: '2026-11-30' }, errors: [] },
+  ]
+  const a = auditRules({
+    rules, log, now, days: 90,
+    baselineNow: { stuck: { 'x.ts': ['a', 'b'] }, fine: { 'y.ts': ['a'] } },
+    baselineThen: { stuck: { 'x.ts': ['a', 'b'] }, fine: { 'y.ts': ['a', 'b', 'c'] } },
+  })
+  const kinds = Object.fromEntries(a.rules.map(r => [r.id, r.findings.map(f => f.split(':')[0])]))
+  // stuck has no catch either, but was added long ago: quiet too.
+  assert.deepEqual(kinds, { 'old-quiet': ['quiet'], 'new-quiet': [], ignored: ['worked around'], fine: [], stuck: ['quiet', 'stuck'], 'no-why': ['no reason'], 'note-why': [] })
+  assert.equal(a.rules.find(r => r.id === 'old-quiet').lastCaught, at('07-01'))
+
+  // A log younger than the window says nothing about quiet rules; no baseline history says nothing about stuck ones.
+  const young = auditRules({ rules, log: log.slice(3), now, days: 90, baselineNow: { stuck: { 'x.ts': ['a'] } }, baselineThen: null })
+  assert.ok(young.rules.every(r => !r.findings.some(f => /^(quiet|stuck)/.test(f))))
+})

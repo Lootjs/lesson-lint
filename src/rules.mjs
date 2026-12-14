@@ -13,6 +13,8 @@ import { LANGS, normLang, sourcesFor } from './files.mjs'
 //   metadata.replacement what to write instead; added to the diagnostic when the message does not say it
 //   metadata.reference  where the lesson is written down (a doc line, an ADR, a link); added as "See ..."
 //   metadata.skill      a project skill that covers the lesson; added as "Load skill: ..."
+//   metadata.reason     why the rule exists, for a later maintainer (`note` works too)
+//   metadata.added      YYYY-MM-DD, set by `add`; `audit` uses it to tell a quiet rule from a new one
 
 export const DIR = '.lessons'
 export const SEVERITIES = ['error', 'warning', 'info', 'hint', 'off']

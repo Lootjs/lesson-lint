@@ -30,6 +30,8 @@ Usage: lesson-lint <command> [options]
                                   counts from an older baseline to fingerprints
   list [--json]                   rules with their lessons and frozen counts
   stats [--json]                  what the hooks caught (.lessons/hook.log): per rule, caught and then fixed
+  audit [--days N] [--json]       rules worth a second look: quiet for N days (default 90), often left unfixed,
+                                  frozen matches that stopped going down, no reason given; changes nothing
   candidates [files...] [--all] [--json]
                                   directives in CLAUDE.md/AGENTS.md and .claude/.agents skills
                                   that look checkable by a syntax rule
@@ -48,7 +50,7 @@ try {
       root: { type: 'string' }, json: { type: 'boolean' }, force: { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, plugin: { type: 'boolean' },
       baseline: { type: 'boolean' }, source: { type: 'string' }, update: { type: 'boolean' },
       changed: { type: 'boolean' }, all: { type: 'boolean' }, prune: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-      export: { type: 'string' }, format: { type: 'string' }, check: { type: 'boolean' },
+      export: { type: 'string' }, format: { type: 'string' }, check: { type: 'boolean' }, days: { type: 'string' },
     },
   }))
 } catch (e) {
@@ -269,6 +271,19 @@ async function main() {
     console.log(`${s.edits} checked edits, ${s.stops} stop checks, ${s.denied} refused edits of .lessons/, ${s.restored} files restored after Bash, ${s.corrections} corrections noticed` + (s.hookMs ? `; hook time median ${s.hookMs.median} ms, p95 ${s.hookMs.p95} ms` : ''))
     for (const r of s.rules) console.log(`${r.rule}: caught ${r.caught}, fixed after feedback ${r.fixed}, still open ${r.open}, at stop ${r.atStop} (${r.files} files)`)
     if (!s.rules.length) console.log('no rule has caught anything yet')
+    return
+  }
+
+  if (cmd === 'audit') {
+    const days = values.days == null ? 90 : Number(values.days)
+    if (!(days > 0)) fail('--days needs a positive number')
+    const { audit } = await import('../src/audit.mjs')
+    const a = audit(root, { days })
+    if (values.json) return out(a)
+    if (!a.logSince) console.log('no hook log (.lessons/hook.log) yet: quiet and worked-around rules cannot be told')
+    const flagged = a.rules.filter(r => r.findings.length)
+    for (const r of flagged) console.log(`${r.id}${r.added ? `  added ${r.added}` : ''}  caught ${r.caught}, fixed ${r.fixed}${r.frozen ? `, ${r.frozen} frozen` : ''}\n${r.findings.map(f => `    ${f}`).join('\n')}`)
+    console.log(`${flagged.length} of ${a.rules.length} rule(s) worth a look over ${days} days. Removing or relaxing a rule is your call: audit changes nothing.`)
     return
   }
 
