@@ -57,6 +57,7 @@ export function tryDraft(root, path) {
     errors: [],
     warnings,
     ...(selector ? { selector } : {}),
+    ...(selector?.ok ? eslintEntry(root, rule) : {}),
     exists: Boolean(existing),
     tests: { ok: t.ok, invalid: tests?.invalid?.length ?? 0, valid: tests?.valid?.length ?? 0, failures: t.failures },
     project: {
@@ -89,6 +90,28 @@ function selectorCheck(root, rule, tests, warnings) {
   const r = checkSelector(loadEslint(root), rule, tests)
   if (r.skipped) warnings.push(r.skipped)
   return r.skipped ? null : r
+}
+
+const ESLINT_CONFIGS = ['eslint.config.js', 'eslint.config.mjs', 'eslint.config.cjs', 'eslint.config.ts', 'eslint.config.mts', 'eslint.config.cts',
+  '.eslintrc.js', '.eslintrc.cjs', '.eslintrc.json', '.eslintrc.yml', '.eslintrc.yaml', '.eslintrc']
+
+/**
+ * When the project runs ESLint (a config at the root and eslint installed) and the draft's selector passed its
+ * examples there, the same lesson fits one `no-restricted-syntax` entry in the project's config, which its editor and
+ * CI already run. Returns { eslint: { config, entry, note } } to propose to the user, or {}.
+ * @param {string} root
+ * @param {object} rule a draft rule with a checked metadata.selector
+ */
+export function eslintEntry(root, rule) {
+  const config = ESLINT_CONFIGS.find(f => existsSync(join(root, f)))
+  if (!config || !loadEslint(root)) return {}
+  const level = rule.severity === 'warning' ? 'warn' : rule.severity === 'off' ? 'off' : 'error'
+  const entry = {
+    ...(rule.files ? { files: rule.files } : {}),
+    ...(rule.ignores ? { ignores: rule.ignores } : {}),
+    rules: { 'no-restricted-syntax': [level, { selector: rule.metadata.selector, message: diagnostic(rule) }] },
+  }
+  return { eslint: { config, entry, note: `The project runs ESLint (${config}), and this selector passed the draft's examples with its ESLint. Propose this entry for ${config} to the user instead of add: its editor and CI already run it. Add the object to an existing no-restricted-syntax list for the same files, since a second entry replaces the earlier one's options. Then run the project's ESLint on the files and check that the invalid code is reported. lesson-lint's hooks, stats and audit do not see rules in the ESLint config.` } }
 }
 
 /** YAML traps that parse fine but change the value: ` #` in a plain scalar starts a comment. */

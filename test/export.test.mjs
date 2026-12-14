@@ -143,3 +143,41 @@ test('export: ESLint and oxlint pass on frozen violations, fail on new ones, and
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-10: try proposes a no-restricted-syntax entry when the project runs ESLint, and that entry works there', () => {
+  const draft = `id: no-local-storage
+language: TypeScript
+message: Use the storage service instead of localStorage.
+files: ["src/**"]
+rule:
+  pattern: localStorage.$M($$$)
+metadata:
+  selector: "CallExpression > MemberExpression.callee[object.name='localStorage']"
+  reason: Private mode throws on localStorage
+tests:
+  invalid: ["localStorage.setItem('a', '1')"]
+  valid: ["storage.set('a', '1')", "sessionStorage.setItem('a', '1')"]
+`
+  const files = { 'src/a.js': "export const x = 1\n", '.lessons/drafts/no-local-storage.yml': draft.replace('language: TypeScript', 'language: JavaScript') }
+  const none = project(files)
+  const dir = project({ ...files, 'eslint.config.mjs': 'export default []\n' })
+  try {
+    assert.equal(JSON.parse(run(none, BIN, ['try', '.lessons/drafts/no-local-storage.yml']).stdout).eslint, undefined, 'no ESLint config: nothing to propose')
+    const t = JSON.parse(run(dir, BIN, ['try', '.lessons/drafts/no-local-storage.yml']).stdout)
+    assert.equal(t.verdict, 'ready')
+    assert.equal(t.eslint.config, 'eslint.config.mjs')
+    assert.deepEqual(t.eslint.entry, {
+      files: ['src/**'],
+      rules: { 'no-restricted-syntax': ['error', { selector: "CallExpression > MemberExpression.callee[object.name='localStorage']", message: 'Use the storage service instead of localStorage.' }] },
+    })
+    // The proposal, put into the project's config, is reported by the project's own ESLint run.
+    writeFileSync(join(dir, 'eslint.config.mjs'), `export default [${JSON.stringify(t.eslint.entry)}]\n`)
+    writeFileSync(join(dir, 'src/a.js'), "localStorage.setItem('a', '1')\nsessionStorage.setItem('a', '1')\n")
+    const e = run(dir, ESLINT_BIN, ['--format', 'json', 'src/a.js'])
+    const msgs = JSON.parse(e.stdout)[0].messages
+    assert.deepEqual(msgs.map(m => [m.ruleId, m.line, m.message]), [['no-restricted-syntax', 1, 'Use the storage service instead of localStorage.']])
+  } finally {
+    rmSync(none, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

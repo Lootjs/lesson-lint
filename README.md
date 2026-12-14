@@ -119,6 +119,11 @@ npx lesson-lint scan --changed
 
 ## ESLint and oxlint
 
+When the project already runs ESLint (a config at its root, eslint installed) and a draft's `metadata.selector`
+passes the draft's examples, `try` also prints `eslint.entry`: one `no-restricted-syntax` entry for the project's own
+config, scoped by the rule's `files` and carrying its message. The skill offers it instead of a lesson-lint rule.
+lesson-lint does not edit the ESLint config, and its hooks, `stats` and `audit` do not track rules kept there.
+
 The hooks use ast-grep, but the team's editor and lint step usually run ESLint or oxlint. `export` writes the same
 lessons for them, so a lesson shows up in the IDE and in the project's own `eslint` / `oxlint` run:
 

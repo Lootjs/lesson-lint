@@ -94,7 +94,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
     Compare the same rules with and without `Load skill: <name>` in the message. Record whether the
     agent loads the skill after the diagnostic, and count stale-API mistakes that no rule covers in the
     final diff. Fixing the flagged line alone does not count as evidence.
-- [ ] **LL-10 — Prefer the project's existing linter when it can express the lesson.**
+- [x] **LL-10 — Prefer the project's existing linter when it can express the lesson.**
   “Never use localStorage directly” is one `no-restricted-globals` entry in an ESLint config, and
   “don't import db from UI” is one `no-restricted-imports` entry. A parallel ast-grep rule duplicates
   what the team's CI already runs and misses ESLint's path resolution. When the project runs ESLint

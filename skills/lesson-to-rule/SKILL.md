@@ -101,6 +101,13 @@ tests:
   `project.unreviewed` and `project.falsePositives` must both be 0 before `add --baseline`; it refuses otherwise.
 - `ready`: no matches in the `project.eligible` files it checked.
 
+When the output has `eslint`, the project runs ESLint, and the lesson fits one `no-restricted-syntax` entry in its
+config (`eslint.entry`, already checked against the draft's examples with the project's ESLint). Its editor and CI
+already run that config, so offer the user the choice: the entry in `eslint.config` instead of a lesson-lint rule,
+or `add` as usual. If they pick ESLint, add the object to an existing `no-restricted-syntax` list for the same
+files (a second entry replaces the first one's options), run the project's ESLint on a file with the invalid code,
+and do not run `add`. lesson-lint's hooks, `stats` and `audit` do not see rules in the ESLint config.
+
 ## 4. Save it
 
 Ask the user before saving when there are existing matches, and show the count. Then:
