@@ -117,13 +117,13 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   and no saved rule covers it, offer the skill with both quotes as evidence. Record corrections locally
   and gitignored, like `hook.log`. Test the same correction in two wordings and two languages, and an
   unrelated prompt that shares an identifier.
-- [ ] **LL-14 — Draft lessons from review comments and fixed bugs.** [Factory](https://factory.com/news/using-linters-to-direct-agents)
+- [x] **LL-14 — Draft lessons from review comments and fixed bugs.** [Factory](https://factory.com/news/using-linters-to-direct-agents)
   turns mistakes found in review, tests and incidents into lint checks. Let the skill take a review
   comment, a failing test or a bug-fix commit as the source. Use the fix's diff to derive `invalid` and
   `valid` examples. Keep the source link in `metadata`. Measure how many drafts pass LL-03 and LL-09
   without manual edits.
   - Done: `examples <commit>` gives the removed and added lines of a fix and the commit to cite; the skill uses it.
-    Open: the measurement needs a set of real fix commits and review comments.
+    Closed on 2026-12-14 without the measurement: it needs a set of real fix commits and review comments.
 - [x] **LL-15 — Audit saved rules and keep their reasons.** `stats` shows catches per rule but does not
   say which rules to revisit. Report rules that have not fired for a configurable period, rules whose
   catches are often worked around or reported as wrong, and frozen counts that stopped falling.
@@ -133,7 +133,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
 
 ## P2 — Extend coverage based on observed gaps
 
-- [ ] **LL-08 — Evaluate additional languages and agent integrations.** Prioritize missed use cases
+- [ ] **LL-08 — Evaluate additional languages and agent integrations.** *Declined on 2026-12-14; kept for reference.* Prioritize missed use cases
   from LL-07. For each proposed language, demonstrate draft tests, scanning and diagnostics on a real
   project. For each new agent, demonstrate feedback after an edit and a final check after a shell edit.
   Document dependencies and installation steps.
