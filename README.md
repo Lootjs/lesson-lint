@@ -1,12 +1,15 @@
 # lesson-lint
 
+[![npm](https://img.shields.io/npm/v/lesson-lint)](https://www.npmjs.com/package/lesson-lint)
+
 When you correct a coding agent ("don't import from the UI kit root", "no `console.log`"), the correction goes
 into CLAUDE.md or AGENTS.md as text, and a few sessions later the agent does it again. lesson-lint turns a
 correction that is really about code shape into an [ast-grep](https://ast-grep.github.io) rule with tests. It
 checks the rule on your repo, freezes the existing violations, and lints every file the agent edits from then on.
 
 It is a CLI, a Claude Code skill (`lesson-to-rule`) and four Claude Code hooks. ast-grep runs in process through
-`@ast-grep/napi`: you don't need the ast-grep CLI, jq or Python.
+`@ast-grep/napi`: you don't need the ast-grep CLI, jq or Python. The package is
+[lesson-lint on npm](https://www.npmjs.com/package/lesson-lint) and needs Node 20 or later.
 
 ## Quick start
 
