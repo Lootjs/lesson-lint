@@ -10,7 +10,7 @@ hooks lint each edited file and send violations back to you. This skill moves a 
 and only when a syntax pattern can really check it.
 
 Commands (run from the project root): `npx lesson-lint try <draft>`, `npx lesson-lint add <draft>`,
-`npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`, `npx lesson-lint audit`.
+`npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`, `npx lesson-lint audit`, `npx lesson-lint examples <commit>`.
 
 ## 1. Decide whether it can be a rule
 
@@ -27,6 +27,11 @@ and false positives teach agents to work around rules.
 
 To find candidates in existing instruction files and project skills (`.claude/skills/**/SKILL.md`,
 `.agents/skills/**/SKILL.md`; this skill is skipped): `npx lesson-lint candidates` (a heuristic; read each one).
+
+The lesson can also come from a review comment, a failing test or a bug fix. When there is a commit that fixes it,
+`npx lesson-lint examples <commit>` lists the lines it removed (candidates for `tests.invalid`) and added (for
+`tests.valid`), and the commit to put in `metadata.reference`; for a review comment, put its link there. Keep only
+the examples that show the lesson: a fix also changes lines that have nothing to do with it.
 
 ## 2. Write a draft
 

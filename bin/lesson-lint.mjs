@@ -30,6 +30,8 @@ Usage: lesson-lint <command> [options]
                                   counts from an older baseline to fingerprints
   list [--json]                   rules with their lessons and frozen counts
   stats [--json]                  what the hooks caught (.lessons/hook.log): per rule, caught and then fixed
+  examples <commit> [--json]      test examples from a fix: removed lines for tests.invalid, added lines
+                                  for tests.valid, and the commit for metadata.reference
   audit [--days N] [--json]       rules worth a second look: quiet for N days (default 90), often left unfixed,
                                   frozen matches that stopped going down, no reason given; changes nothing
   candidates [files...] [--all] [--json]
@@ -271,6 +273,21 @@ async function main() {
     console.log(`${s.edits} checked edits, ${s.stops} stop checks, ${s.denied} refused edits of .lessons/, ${s.restored} files restored after Bash, ${s.corrections} corrections noticed` + (s.hookMs ? `; hook time median ${s.hookMs.median} ms, p95 ${s.hookMs.p95} ms` : ''))
     for (const r of s.rules) console.log(`${r.rule}: caught ${r.caught}, fixed after feedback ${r.fixed}, still open ${r.open}, at stop ${r.atStop} (${r.files} files)`)
     if (!s.rules.length) console.log('no rule has caught anything yet')
+    return
+  }
+
+  if (cmd === 'examples') {
+    if (!positionals[0]) fail('examples needs a commit (the fix of a bug or of a review comment)')
+    const { commitExamples } = await import('../src/examples.mjs')
+    let e
+    try { e = commitExamples(root, positionals[0]) } catch (err) { fail(err.message) }
+    if (values.json) return out(e)
+    console.log(`${e.reference}\n(removed lines are candidates for tests.invalid, added lines for tests.valid; set metadata.reference to the line above)`)
+    for (const f of e.files) {
+      console.log(`\n${f.file} (${f.language})`)
+      for (const [k, list] of [['invalid', f.invalid], ['valid', f.valid]]) for (const x of list) console.log(`  ${k}:\n    ${x.split('\n').join('\n    ')}`)
+    }
+    if (!e.files.length) console.log('\nno change in a file lesson-lint checks')
     return
   }
 

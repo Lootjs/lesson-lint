@@ -643,3 +643,27 @@ test('LL-13: a correction repeated in a later session, in other words or another
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-14: examples reads a fix commit; its examples make a draft that passes try', () => {
+  const dir = project({ 'src/api.ts': "import axios from 'axios'\nexport const get = (u: string) => axios.get(u)\n" })
+  try {
+    writeFileSync(join(dir, 'src/api.ts'), "import { apiClient } from './client'\nexport const get = (u: string) => apiClient.get(u)\n")
+    execFileSync('git', ['add', '-A'], { cwd: dir })
+    execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'Fix: go through apiClient, not axios'], { cwd: dir })
+    const e = cli(dir, ['examples', 'HEAD', '--json']).json()
+    assert.match(e.reference, /^commit [0-9a-f]{12}: Fix: go through apiClient, not axios$/)
+    const [f] = e.files
+    assert.equal(f.file, 'src/api.ts')
+    assert.deepEqual(f.invalid, ["import axios from 'axios'\nexport const get = (u: string) => axios.get(u)"])
+    // A draft built from the examples alone passes try (both kinds of example, and no match left in the project).
+    const draft = join(dir, '.lessons/drafts/no-axios.yml')
+    mkdirSync(dirname(draft), { recursive: true })
+    writeFileSync(draft, `id: no-axios\nlanguage: TypeScript\nmessage: Use apiClient instead of axios.\nrule:\n  kind: import_statement\n  has:\n    field: source\n    regex: "^['\\"]axios['\\"]$"\nmetadata:\n  lesson: Go through apiClient, not axios\n  reason: Requests need the auth headers apiClient sets\n  reference: "${e.reference}"\ntests:\n  invalid: ${JSON.stringify(f.invalid)}\n  valid: ${JSON.stringify(f.valid)}\n`)
+    const t = cli(dir, ['try', '.lessons/drafts/no-axios.yml']).json()
+    assert.equal(t.verdict, 'ready', JSON.stringify(t))
+    assert.match(cli(dir, ['examples', 'HEAD']).out, /invalid:\n    import axios from 'axios'/)
+    assert.equal(cli(dir, ['examples', 'nope']).code, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

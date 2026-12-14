@@ -97,6 +97,7 @@ export [--format eslint,oxlint] [--check]
 baseline --prune                drop fixed matches from the baseline; convert old counts to fingerprints
 list [--json]
 stats [--json]                  per rule: how often the hooks caught it, and how often the agent then fixed it
+examples <commit> [--json]      removed lines of a fix as invalid examples, added lines as valid, and the commit to cite
 audit [--days N] [--json]       quiet, worked-around and stuck rules, and rules with no reason; changes nothing
 candidates [files...] [--all] [--json]
 hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>

@@ -122,6 +122,8 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   comment, a failing test or a bug-fix commit as the source. Use the fix's diff to derive `invalid` and
   `valid` examples. Keep the source link in `metadata`. Measure how many drafts pass LL-03 and LL-09
   without manual edits.
+  - Done: `examples <commit>` gives the removed and added lines of a fix and the commit to cite; the skill uses it.
+    Open: the measurement needs a set of real fix commits and review comments.
 - [x] **LL-15 — Audit saved rules and keep their reasons.** `stats` shows catches per rule but does not
   say which rules to revisit. Report rules that have not fired for a configurable period, rules whose
   catches are often worked around or reported as wrong, and frozen counts that stopped falling.

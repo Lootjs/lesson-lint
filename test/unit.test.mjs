@@ -394,3 +394,21 @@ test('LL-13: correctionKeys', async () => {
   assert.deepEqual(correctionKeys('no `any` in types'), ['any'])
   assert.deepEqual(correctionKeys('see\n```\nfoo.bar()\n```'), [])
 })
+
+test('LL-14: diffExamples turns a fix into invalid and valid examples', async () => {
+  const { diffExamples } = await import('../src/examples.mjs')
+  const diff = [
+    'diff --git a/src/api.ts b/src/api.ts', '--- a/src/api.ts', '+++ b/src/api.ts',
+    '@@ -3,2 +3,2 @@',
+    '-    const r = await axios.get(url)',
+    '-    // old comment',
+    '+    const r = await apiClient.get(url)',
+    '@@ -9 +9,0 @@', '-console.log(r)',
+    'diff --git a/README.md b/README.md', '--- a/README.md', '+++ b/README.md', '@@ -1 +1 @@', '-old', '+new',
+    'diff --git a/src/new.vue b/src/new.vue', '--- /dev/null', '+++ b/src/new.vue', '@@ -0,0 +1 @@', '+<template><div/></template>',
+  ].join('\n')
+  assert.deepEqual(diffExamples(diff), [
+    { file: 'src/api.ts', language: 'TypeScript', invalid: ['const r = await axios.get(url)', 'console.log(r)'], valid: ['const r = await apiClient.get(url)'] },
+    { file: 'src/new.vue', language: 'Html', invalid: [], valid: ['<template><div/></template>'] },
+  ])
+})
