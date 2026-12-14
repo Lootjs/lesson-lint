@@ -47,7 +47,7 @@ or name a line of CLAUDE.md. The skill has the agent:
 | hook | does |
 |---|---|
 | PostToolUse (Edit/Write/MultiEdit) | lints the edited file; new violations go back to the agent as `decision: block` with the rule's message |
-| Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop. First it blocks once if a guarded file (below) changed outside lesson-lint commands |
+| Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop. First it blocks once if a guarded file (below) changed outside lesson-lint commands. A rule that cannot run is reported to you once per session, without a block, and its baseline is kept |
 | PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`. Before a Bash call it snapshots those files, and it asks the user before `lesson-lint add --update` or `add --baseline` |
 | PostToolUse (Bash) | restores a guarded file that the command changed, unless the new content is in HEAD or was written by a lesson-lint command, and tells the agent |
 | UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists |
@@ -87,7 +87,7 @@ init [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
 try <draft.yml>                 check a draft: schema, its examples, matches in the project (JSON)
 add <draft.yml> [--baseline] [--source FILE[:LINE]] [--update]
 test [id...]                    run the rules' own examples
-scan [files...] [--changed] [--all] [--json]   exits 1 on error-level violations over the baseline
+scan [files...] [--changed] [--all] [--json]   exits 1 on error-level violations over the baseline, or on a rule that cannot run
 export [--format eslint,oxlint] [--check]
 baseline --prune                drop fixed matches from the baseline; convert old counts to fingerprints
 list [--json]
@@ -101,7 +101,7 @@ hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>
 Edits from other agents, or from people, skip the hooks, so run the same rules in CI or pre-commit:
 
 ```yaml
-# CI: the whole project, 1.3 s on 576 files; only violations over the baseline fail
+# CI: the whole project, 1.3 s on 576 files; violations over the baseline and rules that cannot run fail
 - run: npx lesson-lint scan
 ```
 

@@ -38,7 +38,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
     language, `files` and `ignores`. Distinguish zero eligible files from zero violations.
     A draft with no eligible files must not silently replace a text instruction.
 
-- [ ] **LL-04 — Fail CI when a saved rule cannot run.**
+- [x] **LL-04 — Fail CI when a saved rule cannot run.**
   Change a saved TypeScript rule to `kind: nonexistent_kind`. The [CLI](../bin/lesson-lint.mjs)
   reports a broken rule but exits 0 on `scan` when there are no other violations. `test` exits 1.
   - Cover `scan` and `scan --json` with a broken rule and a healthy rule. Both commands must exit

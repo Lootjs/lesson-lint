@@ -18,6 +18,7 @@ Usage: lesson-lint <command> [options]
   test [id...]                    run the rules' own examples
   scan [files...] [--changed] [--all] [--json]
                                   lint the project (or files); exits 1 on violations over the baseline
+                                  or on a rule that cannot run
   export [--format eslint,oxlint] [--check]
                                   write the rules that have metadata.selector as an ESLint/oxlint plugin and config,
                                   and the baseline as eslint-suppressions.json; --format also saves the choice, after
@@ -164,7 +165,8 @@ async function main() {
       if (stale.length) console.log(`${stale.length} baseline entr(ies) can be lowered: npx lesson-lint baseline --prune`)
       if (counts) console.log(`${counts} baseline entr(ies) are counts from an older lesson-lint, which miss a new violation that replaces a fixed one: npx lesson-lint baseline --prune converts them`)
     }
-    process.exit(fresh.some(v => v.severity === 'error') ? 1 : 0)
+    // A rule that cannot run fails the scan too: in CI it would otherwise pass while checking nothing.
+    process.exit(broken.length || fresh.some(v => v.severity === 'error') ? 1 : 0)
   }
 
   if (cmd === 'baseline') {

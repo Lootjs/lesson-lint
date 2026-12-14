@@ -1,4 +1,6 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extOf, LANG_EXT, toPosix } from './files.mjs'
@@ -91,9 +93,12 @@ export async function stop(input) {
   const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
+  // A rule that cannot run checks nothing. The agent may not fix it (rules are guarded), so the user hears about it,
+  // once per session and without a block; its baseline stays, since scan() leaves it out of `active`.
+  const broken = brokenNote(root, input.session_id, rules)
   const { changedFiles, compareBaseline, markOld, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
   const files = changedFiles(root)
-  if (!files.length) return ok()
+  if (!files.length) return broken ? { ...json({ systemMessage: broken }), log: { root, session: input.session_id, broken: true } } : ok()
   const { violations, files: scanned, active } = scan(root, { files, rules })
   const baseline = readBaseline(root)
   const { fresh, frozen, stale } = compareBaseline(violations, baseline, scanned, active)
@@ -106,9 +111,27 @@ export async function stop(input) {
     const { formats, writeExports } = await engine(root, 'export')
     if (formats(root).length) writeExports(root)
   }
-  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh.filter(v => !v.old)), lowered: stale.length }
-  if (!fresh.length) return { ...ok(), log }
-  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
+  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh.filter(v => !v.old)), lowered: stale.length, ...(broken ? { broken: true } : {}) }
+  if (!fresh.length) return { ...(broken ? json({ systemMessage: broken }) : ok()), log }
+  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' + (broken ? `\n${broken} Tell the user.` : '') }), log }
+}
+
+/**
+ * The broken rules not yet reported in this session, as one message; '' when there are none. Reported rules are kept
+ * in the temp directory per session, keyed by id and error, so a rule that breaks differently is reported again.
+ */
+function brokenNote(root, session, rules) {
+  const broken = rules.filter(r => r.errors?.length)
+  if (!broken.length) return ''
+  const sha = t => createHash('sha1').update(String(t)).digest('hex').slice(0, 16)
+  const file = join(tmpdir(), 'lesson-lint', sha(root).slice(0, 12), `broken-${sha(session ?? '')}.json`)
+  let seen = []
+  try { seen = JSON.parse(readFileSync(file, 'utf8')) } catch { /* first report in this session */ }
+  const key = r => `${r.id}\0${r.errors.join('; ')}`
+  const todo = broken.filter(r => !seen.includes(key(r)))
+  if (!todo.length) return ''
+  try { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, JSON.stringify([...seen, ...todo.map(key)])) } catch { /* reported again next time */ }
+  return `lesson-lint: ${todo.length} rule(s) cannot run and check nothing: ${todo.map(r => `${r.id} (${r.file ? `${r.file}: ` : ''}${r.errors.join('; ')})`).join(', ')}. Fix ${todo.length > 1 ? 'them' : 'it'} through a draft and \`npx lesson-lint add <draft> --update\`; \`npx lesson-lint test\` shows the errors.`
 }
 
 function postBash(root, input) {

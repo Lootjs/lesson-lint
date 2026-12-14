@@ -440,3 +440,52 @@ test('LL-03: try and add reject drafts without both kinds of example, and tell a
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-04: a saved rule that cannot run fails scan, is reported once at stop, and keeps its baseline', () => {
+  const dir = project({ 'src/a.ts': "console.log('old')\nx()\n" })
+  const RULE = join(dir, '.lessons/rules/no-console-log.yml')
+  try {
+    assert.equal(cli(dir, ['init']).code, 0)
+    mkdirSync(join(dir, '.lessons/drafts'), { recursive: true })
+    writeFileSync(join(dir, '.lessons/drafts/no-console-log.yml'), CONSOLE_DRAFT)
+    assert.equal(cli(dir, ['add', '.lessons/drafts/no-console-log.yml', '--baseline']).code, 0)
+    writeFileSync(join(dir, '.lessons/drafts/no-debugger.yml'), DEBUGGER_DRAFT)
+    assert.equal(cli(dir, ['add', '.lessons/drafts/no-debugger.yml']).code, 0)
+    // The user breaks the rule and commits it.
+    writeFileSync(RULE, readFileSync(RULE, 'utf8').replace(/pattern: .*/, 'kind: nonexistent_kind'))
+    commit(dir)
+    const base = readFileSync(join(dir, '.lessons/baseline.json'), 'utf8')
+
+    // No other violation: scan still fails, and names the rule.
+    let r = cli(dir, ['scan'])
+    assert.equal(r.code, 1)
+    assert.match(r.out, /rule no-console-log is broken and skipped: TypeScript: `rule` is not configured correctly/)
+    // With a healthy rule's finding: both are reported, in text and JSON.
+    writeFileSync(join(dir, 'src/b.ts'), 'debugger\n')
+    r = cli(dir, ['scan'])
+    assert.equal(r.code, 1)
+    assert.match(r.out, /no-console-log is broken[\s\S]*src\/b\.ts:1:1 error \[no-debugger\]/)
+    r = cli(dir, ['scan', '--json'])
+    assert.equal(r.code, 1)
+    assert.deepEqual(r.json().broken.map(b => b.id), ['no-console-log'])
+    assert.deepEqual(r.json().violations.map(v => v.rule), ['no-debugger'])
+
+    // Stop blocks for the healthy rule's violation and mentions the broken rule.
+    const stop = () => cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 's4' }).out
+    const first = JSON.parse(stop())
+    assert.equal(first.decision, 'block')
+    assert.match(first.reason, /no-debugger[\s\S]*1 rule\(s\) cannot run[\s\S]*no-console-log \(\.lessons\/rules\/no-console-log\.yml: /)
+    // Fixed, and the old console.log removed too: no block, no second report, and the broken rule's baseline stays.
+    writeFileSync(join(dir, 'src/b.ts'), 'x()\n')
+    writeFileSync(join(dir, 'src/a.ts'), 'x()\n')
+    assert.equal(stop(), '')
+    assert.equal(readFileSync(join(dir, '.lessons/baseline.json'), 'utf8'), base)
+    // A new session hears about it once, as a message to the user rather than a block.
+    const other = JSON.parse(cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 'other' }).out)
+    assert.equal(other.decision, undefined)
+    assert.match(other.systemMessage, /no-console-log/)
+    assert.equal(cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 'other' }).out, '')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
