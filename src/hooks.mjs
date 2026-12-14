@@ -61,11 +61,11 @@ export async function postToolUse(input) {
   const rules = loadRules(root)
   if (!rules.length) return ok()
   const { compareBaseline, lintFile, markOld, readBaseline } = await engine(root, 'scan')
-  const { fresh } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
+  const { fresh, frozen } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
   markOld(root, rules, fresh)
-  const log = { root, session: input.session_id, file, flagged: ruleCounts(fresh) }
+  const log = { root, session: input.session_id, file, flagged: ruleCounts(fresh.filter(v => !v.old)) }
   if (!fresh.length) return { ...ok(), log }
-  return { ...json({ decision: 'block', reason: report(fresh, rules) }), log }
+  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) }), log }
 }
 
 export async function stop(input) {
@@ -80,19 +80,19 @@ export async function stop(input) {
   if (!files.length) return ok()
   const { violations, files: scanned, active } = scan(root, { files, rules })
   const baseline = readBaseline(root)
-  const { fresh, stale } = compareBaseline(violations, baseline, scanned, active)
+  const { fresh, frozen, stale } = compareBaseline(violations, baseline, scanned, active)
   markOld(root, rules, fresh)
-  // Ratchet: an old violation fixed in a changed file lowers its frozen count, so the slot cannot be reused later.
-  for (const s of stale) baseline[s.rule][s.file] = s.now
+  // Ratchet: an old violation fixed in a changed file leaves the baseline, so it cannot come back unnoticed.
+  for (const s of stale) baseline[s.rule][s.file] = s.keep
   if (stale.length) {
     writeBaseline(root, baseline)
     // ESLint fails on suppressions that no longer occur, so the exported baseline follows the ratchet.
     const { formats, writeExports } = await engine(root, 'export')
     if (formats(root).length) writeExports(root)
   }
-  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh), lowered: stale.length }
+  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh.filter(v => !v.old)), lowered: stale.length }
   if (!fresh.length) return { ...ok(), log }
-  return { ...json({ decision: 'block', reason: report(fresh, rules) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
+  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
 }
 
 export function preToolUse(input) {
@@ -135,10 +135,13 @@ export function userPromptSubmit(input) {
   }) }
 }
 
-function report(all, rules) {
+/** `frozen`: matches the baseline covers; those in a file with a new violation of the same rule are listed as old. */
+function report(all, rules, frozen = []) {
   const byRule = new Map(rules.map(r => [r.id, r]))
   const fresh = all.filter(v => !v.old)
-  const old = all.filter(v => v.old)
+  const flagged = new Set(fresh.map(v => `${v.rule}\0${v.file}`))
+  const old = [...all.filter(v => v.old), ...frozen.filter(v => flagged.has(`${v.rule}\0${v.file}`))]
+    .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
   const lines = [`lesson-lint: ${fresh.length} new violation(s) of rules this project learned from earlier corrections.`]
   for (const v of fresh.slice(0, 20)) {
     const r = byRule.get(v.rule)
@@ -148,7 +151,7 @@ function report(all, rules) {
     if (v.allowed && !old.some(o => o.rule === v.rule && o.file === v.file)) lines.push(`  (this file had ${v.allowed} old violation(s) frozen in the baseline; it now has more)`)
   }
   if (fresh.length > 20) lines.push(`... and ${fresh.length - 20} more (npx lesson-lint scan)`)
-  if (old.length) lines.push(`Not new (also in the committed file, frozen in the baseline): ${old.slice(0, 10).map(v => `${v.file}:${v.line} \`${v.text.split('\n')[0].slice(0, 60)}\``).join(', ')}${old.length > 10 ? ` and ${old.length - 10} more` : ''}. They may stay.`)
+  if (old.length) lines.push(`Not new (frozen in the baseline): ${old.slice(0, 10).map(v => `${v.file}:${v.line} \`${v.text.split('\n')[0].slice(0, 60)}\``).join(', ')}${old.length > 10 ? ` and ${old.length - 10} more` : ''}. They may stay.`)
   lines.push('Fix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.')
   return lines.join('\n')
 }

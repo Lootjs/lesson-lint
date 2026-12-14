@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { inScope, matchGlob } from '../src/glob.mjs'
 import { sourcesFor, vueScripts } from '../src/files.mjs'
 import { matchText, testRule, validateRule } from '../src/rules.mjs'
-import { compareBaseline } from '../src/scan.mjs'
+import { compareBaseline, fingerprint, freeze } from '../src/scan.mjs'
 import { looksLikeCorrection, relPath } from '../src/hooks.mjs'
 
 test('globs', () => {
@@ -54,14 +54,34 @@ test('testRule: invalid must match, valid must not, examples required', () => {
   assert.equal(testRule(r, { valid: ['x'] }).failures[0].kind, 'missing')
 })
 
-test('baseline: over the count is fresh, at or under is frozen, lower is stale', () => {
-  const v = (file, line) => ({ rule: 'r', file, line })
+test('baseline from an older version (counts): over the count is fresh, at or under is frozen, lower is stale', () => {
+  const v = (file, line) => ({ rule: 'r', file, line, text: `x${line}` })
   const { fresh, frozen, stale } = compareBaseline([v('a.ts', 1), v('a.ts', 2), v('b.ts', 1)], { r: { 'a.ts': 1, 'b.ts': 1, 'c.ts': 2 } })
   assert.deepEqual(fresh.map(x => [x.file, x.line, x.allowed]), [['a.ts', 1, 1], ['a.ts', 2, 1]])
   assert.deepEqual(frozen.map(x => x.file), ['b.ts'])
-  assert.deepEqual(stale, [{ rule: 'r', file: 'c.ts', allowed: 2, now: 0 }])
+  assert.deepEqual(stale, [{ rule: 'r', file: 'c.ts', allowed: 2, now: 0, keep: 0 }])
   // A partial scan does not call unscanned files stale.
   assert.deepEqual(compareBaseline([], { r: { 'c.ts': 2 } }, ['a.ts']).stale, [])
+})
+
+test('baseline fingerprints: a new match is fresh even when an old one left and the count stayed', () => {
+  const v = (line, text) => ({ rule: 'r', file: 'a.ts', line, text })
+  const b = freeze([v(1, "console.log('old')")])
+  assert.deepEqual(b, { r: { 'a.ts': [fingerprint("console.log('old')")] } })
+  // The old call replaced, a new one added: same count, but the new one is reported and the old entry is stale.
+  const swapped = compareBaseline([v(2, "console.log('new')")], b)
+  assert.deepEqual(swapped.fresh.map(x => x.text), ["console.log('new')"])
+  assert.deepEqual(swapped.stale, [{ rule: 'r', file: 'a.ts', allowed: 1, now: 0, keep: [] }])
+  // Moved to another line, or re-wrapped: still frozen.
+  assert.deepEqual(compareBaseline([v(40, "console.log('old')")], b).fresh, [])
+  assert.equal(fingerprint("console.log(\n  'old')"), fingerprint("console.log( 'old')"))
+  // Identical calls: each fingerprint covers one of them.
+  const two = freeze([v(1, 'f()'), v(2, 'f()')])
+  assert.equal(compareBaseline([v(1, 'f()'), v(2, 'f()')], two).fresh.length, 0)
+  const three = compareBaseline([v(1, 'f()'), v(2, 'f()'), v(9, 'f()')], two)
+  assert.deepEqual([three.fresh.length, three.frozen.length], [1, 2])
+  const one = compareBaseline([v(5, 'f()')], two)
+  assert.deepEqual(one.stale.map(s => [s.allowed, s.now, s.keep.length]), [[2, 1, 1]])
 })
 
 test('correction detector', () => {

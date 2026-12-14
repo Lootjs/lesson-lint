@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { DIR, loadRules, ruleLangs, matchText } from './rules.mjs'
 import { globToRegExp, inScope } from './glob.mjs'
 import { extOf, LANG_EXT, listFiles, vueScripts } from './files.mjs'
-import { readBaseline } from './scan.mjs'
+import { frozenCount, readBaseline } from './scan.mjs'
 
 // Export: the same lessons as ESLint (v10+) or oxlint rules, so the editor and the project's own lint step see them.
 // A rule is exported when it has `metadata.selector`: an ESLint selector (ESQuery, https://eslint.org/docs/latest/extend/selectors)
@@ -151,7 +151,7 @@ function writeSuppressions(root, exported, baseline) {
   for (const f of Object.keys(s)) for (const k of Object.keys(s[f] ?? {})) if (k.startsWith('lessons/')) delete s[f][k]
   for (const r of exported) {
     if (r.severity !== 'error') continue // ESLint suppresses errors only
-    for (const [file, count] of Object.entries(baseline[r.id] ?? {})) (s[file] ??= {})[`lessons/${r.id}`] = { count }
+    for (const [file, entry] of Object.entries(baseline[r.id] ?? {})) (s[file] ??= {})[`lessons/${r.id}`] = { count: frozenCount(entry) }
   }
   const out = {}
   for (const f of Object.keys(s).sort()) {
