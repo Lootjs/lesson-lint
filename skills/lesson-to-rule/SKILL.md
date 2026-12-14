@@ -25,7 +25,8 @@ It stays text when it is judgement, process or agent behaviour: "don't guess API
 Say so to the user in one line and stop. A rule that cannot be precise produces false positives,
 and false positives teach agents to work around rules.
 
-To find candidates in existing instruction files: `npx lesson-lint candidates` (a heuristic; read each one).
+To find candidates in existing instruction files and project skills (`.claude/skills/**/SKILL.md`,
+`.agents/skills/**/SKILL.md`; this skill is skipped): `npx lesson-lint candidates` (a heuristic; read each one).
 
 ## 2. Write a draft
 

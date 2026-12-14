@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inScope, matchGlob } from '../src/glob.mjs'
@@ -302,6 +302,42 @@ test('LL-02: --source keeps nested instructions, other sentences and CRLF', asyn
     const lines = readFileSync(join(dir, 'AGENTS.md'), 'utf8').split('\r\n')
     assert.deepEqual(lines.slice(0, 5), ['- Code rules:', '  - Never use Date.now', '  - Prefer `unknown` at boundaries.', '  - Keep files small', '- Run tests.'])
     assert.ok(!lines.some(l => l.includes('\n')), 'no bare LF')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-05: candidates reads project skills in both trees, skips lesson-lint\'s skill, front matter and fences', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { candidates } = await import('../src/candidates.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'll-05-'))
+  const put = (f, text) => { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), text) }
+  const own = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'skills/lesson-to-rule/SKILL.md'), 'utf8')
+  try {
+    put('CLAUDE.md', '- Never use `eval()` in templates.\n')
+    put('.claude/skills/ui-kit/SKILL.md', [
+      '---', 'name: ui-kit', 'description: Use when building UI. Never skip it; always read it first.', '---', '',
+      '# UI kit', '',
+      '- Never import from `@acme/ui`; use the sub-path `@acme/ui/components/X`.',
+      '- Always run `pnpm test` before you commit.',
+      '', '```ts', "// Never `from '@acme/ui'`", '```', '',
+    ].join('\n'))
+    put('.agents/skills/api/client/SKILL.md', '# API\r\n\r\n- Do not use `axios`; call `$fetch` instead.\r\n')
+    put('.claude/skills/lesson-to-rule/SKILL.md', own)
+    put('.agents/skills/renamed/SKILL.md', own)
+    put('.claude/skills/ui-kit/reference.md', '- Never use `document.write()`.\n')
+
+    const found = candidates(dir)
+    const at = found.map(c => `${c.file}:${c.line}`).sort()
+    assert.deepEqual(at, ['.agents/skills/api/client/SKILL.md:3', '.claude/skills/ui-kit/SKILL.md:8', '.claude/skills/ui-kit/SKILL.md:9', 'CLAUDE.md:1'])
+    const by = f => found.find(c => `${c.file}:${c.line}` === f)
+    assert.equal(by('.claude/skills/ui-kit/SKILL.md:8').verdict, 'rule')
+    assert.equal(by('.agents/skills/api/client/SKILL.md:3').verdict, 'rule')
+    // Process instructions stay prose.
+    assert.equal(by('.claude/skills/ui-kit/SKILL.md:9').verdict, 'text')
+    // Explicit paths still win over discovery.
+    assert.deepEqual(candidates(dir, ['CLAUDE.md']).map(c => c.file), ['CLAUDE.md'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

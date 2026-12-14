@@ -30,7 +30,8 @@ Usage: lesson-lint <command> [options]
   list [--json]                   rules with their lessons and frozen counts
   stats [--json]                  what the hooks caught (.lessons/hook.log): per rule, caught and then fixed
   candidates [files...] [--all] [--json]
-                                  directives in CLAUDE.md/AGENTS.md that look checkable by a syntax rule
+                                  directives in CLAUDE.md/AGENTS.md and .claude/.agents skills
+                                  that look checkable by a syntax rule
   hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>
                                   Claude Code hook entry points (read the hook JSON on stdin)
 

@@ -70,7 +70,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
 
 ## P1 — Capture lessons and measure the result
 
-- [ ] **LL-05 — Discover lessons in project skills.** Extend [candidate discovery](../src/candidates.mjs)
+- [x] **LL-05 — Discover lessons in project skills.** Extend [candidate discovery](../src/candidates.mjs)
   to include `.claude/skills/**/SKILL.md` and `.agents/skills/**/SKILL.md` by default. Today these files
   require explicit paths. Test both trees, skip lesson-lint's own skill and fenced examples, and preserve
   file and line references. Verify that process instructions stay in prose.

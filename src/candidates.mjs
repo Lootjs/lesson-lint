@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // Find the directives in agent instruction files (CLAUDE.md, AGENTS.md, ...) and guess which ones a syntax rule
@@ -6,6 +6,33 @@ import { join } from 'node:path'
 // "text" = judgement, process or agent behaviour; leave it as text.
 
 export const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', '.cursorrules', '.github/copilot-instructions.md', 'GEMINI.md']
+
+// Project skills hold lessons too ("in this repo, import X by sub-path"). lesson-lint's own skill is left out: its
+// bullets are about writing rules, not about the project's code.
+export const SKILL_DIRS = ['.claude/skills', '.agents/skills']
+const OWN_SKILL = 'lesson-to-rule'
+
+/** Every SKILL.md under the project's skill directories, as POSIX paths relative to `root`, except lesson-lint's own. */
+export function skillFiles(root) {
+  const out = []
+  const walk = (dir, depth) => {
+    let entries
+    try { entries = readdirSync(join(root, dir), { withFileTypes: true }) } catch { return }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const rel = `${dir}/${e.name}`
+      if (e.isDirectory() && e.name !== 'node_modules' && depth < 6) walk(rel, depth + 1)
+      else if (e.isFile() && e.name === 'SKILL.md' && !isOwnSkill(root, rel)) out.push(rel)
+    }
+  }
+  for (const d of SKILL_DIRS) walk(d, 0)
+  return out
+}
+
+function isOwnSkill(root, rel) {
+  if (rel.split('/').at(-2) === OWN_SKILL) return true
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(join(root, rel), 'utf8'))
+  return Boolean(head && new RegExp(`^name:\\s*['"]?${OWN_SKILL}['"]?\\s*$`, 'm').test(head[1]))
+}
 
 const DIRECTIVE = /\b(never|don'?t|do not|avoid|always|must|mustn'?t|should(?:n'?t)?|only|instead of|rather than|prefer|no longer|forbidden|not allowed|banned|legacy)\b|(никогда|не\s+(используй|пиши|вызывай|импортируй|добавляй|делай)|вместо|только|запрещено|нельзя|всегда)/i
 
@@ -69,7 +96,13 @@ export function directives(markdown) {
   const lines = markdown.split(/\r?\n/)
   const out = []
   let inFence = false
-  for (let i = 0; i < lines.length; i++) {
+  // YAML front matter (a skill's name and description) is metadata, not guidance. Line numbers stay the file's.
+  let start = 0
+  if (lines[0]?.trim() === '---') {
+    const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(l))
+    if (end > 0) start = end + 1
+  }
+  for (let i = start; i < lines.length; i++) {
     const l = lines[i]
     if (/^\s*(```|~~~)/.test(l)) { inFence = !inFence; continue }
     if (inFence || !l.trim() || /^\s*#/.test(l) || /^\s*\|/.test(l)) continue
@@ -98,9 +131,9 @@ export function classify(text) {
   return { score, verdict, why: best?.why ?? [], clause: best?.clause ?? '' }
 }
 
-/** Candidates from instruction files under `root` (or the given files). */
+/** Candidates from instruction files and project skills under `root` (or the given files). */
 export function candidates(root, files) {
-  const list = files?.length ? files : INSTRUCTION_FILES.filter(f => existsSync(join(root, f)))
+  const list = files?.length ? files : [...INSTRUCTION_FILES.filter(f => existsSync(join(root, f))), ...skillFiles(root)]
   const out = []
   for (const f of list) {
     const p = join(root, f)

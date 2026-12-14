@@ -13,7 +13,7 @@ It is a CLI, a Claude Code skill (`lesson-to-rule`) and four Claude Code hooks. 
 ```sh
 npm i -D lesson-lint
 npx lesson-lint init          # .lessons/, the skill, hooks in .claude/settings.json
-npx lesson-lint candidates    # which lines of CLAUDE.md / AGENTS.md look checkable by syntax
+npx lesson-lint candidates    # which lines of CLAUDE.md / AGENTS.md / skills look checkable by syntax
 ```
 
 Or as a Claude Code plugin, which brings the skill (`lesson-lint:lesson-to-rule`) and the hooks, so nothing is
