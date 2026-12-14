@@ -224,8 +224,7 @@ CI runs the tests on Linux, Windows and macOS with Node 20 and 22. Contributor a
 ## Project backlog
 
 The [backlog](docs/backlog.md) tracks known issues, reproduction cases and acceptance criteria.
-[docs/live-runs.md](docs/live-runs.md) records live agent runs, and
-[docs/competitor-research.md](docs/competitor-research.md) compares lesson-lint with similar tools.
+[docs/live-runs.md](docs/live-runs.md) records live agent runs.
 
 ## License
 
