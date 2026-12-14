@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -118,6 +118,14 @@ test('init, try, add with baseline and --source, scan, hooks', () => {
 
     const ups = JSON.parse(cli(dir, ['hook', 'user-prompt-submit'], { prompt: "don't import from the @acme/ui barrel", cwd: dir }).out)
     assert.equal(ups.hookSpecificOutput.hookEventName, 'UserPromptSubmit')
+    assert.match(ups.hookSpecificOutput.additionalContext, /lesson-to-rule skill/)
+    // The hint only offers the skill: no rule or draft is written for a correction (LL-06).
+    const rulesBefore = readdirSync(join(dir, '.lessons/rules')).sort()
+    for (const prompt of ['Используй logger.info вместо console.log', 'У нас console.log запрещён', 'no console.log']) {
+      assert.match(JSON.parse(cli(dir, ['hook', 'user-prompt-submit'], { prompt, cwd: dir }).out).hookSpecificOutput.additionalContext, /lesson-to-rule/, prompt)
+    }
+    assert.equal(cli(dir, ['hook', 'user-prompt-submit'], { prompt: 'can we use dayjs instead of moment?', cwd: dir }).out, '')
+    assert.deepEqual(readdirSync(join(dir, '.lessons/rules')).sort(), rulesBefore)
 
     // Fix the old file below its baseline: prune lowers it, never raises.
     writeFileSync(join(dir, 'src/old.ts'), "import { Button } from '@acme/ui'\n")

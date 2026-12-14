@@ -84,28 +84,19 @@ test('baseline fingerprints: a new match is fresh even when an old one left and 
   assert.deepEqual(one.stale.map(s => [s.allowed, s.now, s.keep.length]), [[2, 1, 1]])
 })
 
-test('correction detector', () => {
-  const yes = [
-    "don't use console.log here, use the logger",
-    'Never import from the barrel',
-    'use $fetch instead of axios',
-    'Stop using any in these types',
-    'не используй axios напрямую, бери сервис',
-    'вместо moment используй dayjs',
-    'используй NuxtLinkLocale, а не NuxtLink',
-    'Stop leaving console.log calls in this codebase',
-    'make this a lint rule so it sticks',
-    'хватит оставлять console.log, сделай это правилом',
-  ]
-  const no = [
-    'add a button to the header',
-    'how do I use the logger?',
-    'почему тест падает?',
-    'fix the failing test in cart.spec.ts',
-    'сделай страницу профиля',
-  ]
-  for (const p of yes) assert.ok(looksLikeCorrection(p), p)
-  for (const p of no) assert.ok(!looksLikeCorrection(p), p)
+test('correction detector (LL-06)', () => {
+  const load = f => JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures/corrections', f), 'utf8'))
+  const score = set => ({
+    missed: set.filter(d => d.correction && !looksLikeCorrection(d.text)).map(d => d.text),
+    unwanted: set.filter(d => !d.correction && looksLikeCorrection(d.text)).map(d => d.text),
+  })
+  // tune.json and heldout.json shaped the patterns, so they must pass in full.
+  for (const f of ['tune.json', 'heldout.json']) assert.deepEqual(score(load(f)), { missed: [], unwanted: [] }, f)
+  // heldout-2.json was measured once after tuning (6/15 missed, 0/15 unwanted); this guards against regressions.
+  const fresh = score(load('heldout-2.json'))
+  assert.deepEqual(fresh.unwanted, [])
+  assert.ok(fresh.missed.length <= 6, fresh.missed.join('\n'))
+  assert.ok(!looksLikeCorrection('x'.repeat(1501) + " don't use console.log"), 'long pasted text')
 })
 
 test('relPath keeps files inside the project only', () => {

@@ -74,7 +74,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   to include `.claude/skills/**/SKILL.md` and `.agents/skills/**/SKILL.md` by default. Today these files
   require explicit paths. Test both trees, skip lesson-lint's own skill and fenced examples, and preserve
   file and line references. Verify that process instructions stay in prose.
-- [ ] **LL-06 — Recognize more live corrections in Russian and English.** The [prompt hook](../src/hooks.mjs)
+- [x] **LL-06 — Recognize more live corrections in Russian and English.** The [prompt hook](../src/hooks.mjs)
   misses “Используй logger.info вместо console.log”, “У нас console.log запрещён” and “no console.log”.
   Add positive and negative fixtures, including questions and pasted code. Measure missed corrections
   and unwanted prompts on held-out examples. A hint should offer the skill without silently saving a rule.

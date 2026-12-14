@@ -171,20 +171,47 @@ function preBash(root, input) {
   }) }
 }
 
-// "don't use X", "use X instead of Y", "never call X", "не используй X", "вместо X". Tuned to stay quiet on ordinary requests.
+// "don't use X", "use X instead of Y", "no X", "X is banned", "не используй X", "X запрещён", "вместо X".
+// Tuned on test/fixtures/corrections/tune.json and checked on heldout.json (scripts/eval-corrections.mjs).
+// CODE is a token that looks like code: `quoted`, a dotted or called name, a $/@ name, a path or camelCase.
+const CODE = String.raw`(?:\x60[^\x60\n]+\x60|[\w$@/-]*[.$@/(][\w$@/().-]*|[a-z]+[A-Z]\w*)`
 const CORRECTION = [
-  /\b(don'?t|do not|never|stop|avoid|no more)\s+(use|using|call|calling|import|importing|write|writing|add|adding|put|putting|leave|leaving|hardcode|hardcoding)\b/i,
+  /\b(don'?t|do not|never|stop|avoid|no more|shouldn'?t|should not|must not|mustn'?t|can'?t|cannot)\s+(use|using|call|calling|import|importing|write|writing|add|adding|put|putting|leave|leaving|hardcode|hardcoding)\b/i,
+  /\bwe\s+(don'?t|do not|never)\s+(use|call|import|write|put)\b/i,
   /\b(make|turn)\s+(this|that|it)\s+(into\s+)?a\s+(lint\s+)?rule\b|\blint rule\b/i,
   /\b(use|prefer|import)\b[^.?!\n]{1,60}\b(instead of|rather than|not)\b/i,
   /\binstead of\b[^.?!\n]{1,60}\b(use|call|import)\b/i,
+  /\bshould be\b[^.?!\n]{1,60}\bnot\b/i,
+  /\b(is|are)\s+(banned|forbidden|prohibited|not allowed)\b/i,
+  new RegExp(String.raw`(^|[.!\n]\s*)[Nn][Oo]\s+(more\s+)?${CODE}`),
   /(не\s+(используй|используйте|пиши|пишите|вызывай|импортируй|импортируйте|добавляй|применяй|делай так)|никогда не|перестань|хватит\s+(использовать|писать|оставлять)|(сделай|оформи)\s+(это\s+)?(в\s+)?(lint-?|линт-?)?правил|вместо\s+\S+\s+(используй|пиши|бери)|(^|\s)используй\s[^.?!\n]{1,60}[,\s]а не\s)/i,
+  /(^|[\s(])(используй|используйте|пиши|пишите|бери|берите)\s[^?!\n]{1,60}\sвместо\s/i,
+  /(^|[\s,])(не|ни в коем случае не)\s+(надо|нужно|стоит|следует)\s+(использовать|импортировать|писать|вызывать|тащить|оставлять|добавлять|применять)/i,
+  /(^|\s)мы\s+(не|никогда не)\s+(используем|пишем|импортируем|вызываем|применяем)/i,
+  /(^|\s)(запрещ[её]н[аоы]?|запрещено|нельзя(?!\s+ли))(\s|[.!,]|$)/i,
+  /больше\s+(\S+\s+)?не\s+(делай|пиши|используй|оставляй|тащи|добавляй|вызывай)/i,
+  /долж(ен|на|но|ны)\s+быть\s[^?!\n]{1,60}\sа не\s/i,
+  /^\s*без\s+\S+\s*,?\s*(пожалуйста|плиз)\s*[.!]?\s*$/i,
 ]
 
+/** Prompt text with fenced code, quoted logs and questions removed: only what the user says, not what they paste or ask. */
+function said(prompt) {
+  return String(prompt ?? '').slice(0, 4000)
+    .replace(/```[\s\S]*?(```|$)/g, '\n')
+    .split('\n').filter(l => !/^\s*(>|at\s|\w*(Error|Warning):)/.test(l)).join('\n')
+    .replace(/[^.!?\n]*\?+/g, '\n')
+}
+
+/**
+ * Whether a user's prompt reads like a correction of how code is written. Questions, pasted code and
+ * long pasted text do not count.
+ * @param {string} prompt
+ * @returns {boolean}
+ */
 export function looksLikeCorrection(prompt) {
-  const p = String(prompt ?? '').slice(0, 4000)
-  if (!p.trim()) return false
-  // Questions and long pasted text are not corrections.
-  if (p.length > 1500 || /^\s*(why|how|what|почему|как|что)\b[^\n]*\?\s*$/i.test(p)) return false
+  const raw = String(prompt ?? '')
+  if (!raw.trim() || raw.length > 1500) return false
+  const p = said(raw)
   return CORRECTION.some(re => re.test(p))
 }
 

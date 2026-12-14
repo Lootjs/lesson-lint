@@ -187,6 +187,9 @@ not supported yet (the napi build ships only these five grammars).
 - `candidates` is a heuristic: it scores each directive by code tokens, ban/require words and words about agent
   behaviour. On 127 directives from 8 real instruction files it reached precision 0.84 and recall 0.96, but it was
   tuned on the same set.
+- The UserPromptSubmit hint is a set of EN/RU patterns. It ignores questions, fenced code and pasted logs.
+  On 30 prompts written after the patterns were tuned it missed 6 of 15 corrections and gave no hint on the
+  other 15. It only mentions the skill; nothing is saved without the user.
 - Claude Code only for the hooks. The CLI, the rules and `scan` work anywhere.
 
 ## Development
@@ -198,6 +201,7 @@ npm ci
 npm test                                   # node --test: unit, e2e (temporary git repos), export
 node bin/lesson-lint.mjs --help            # run the CLI from the checkout
 node scripts/eval-candidates.mjs set.json  # precision/recall of `candidates` on a labelled set
+node scripts/eval-corrections.mjs test/fixtures/corrections/heldout-2.json  # missed corrections / unwanted hints
 ```
 
 CI runs the tests on Linux, Windows and macOS with Node 20 and 22. Contributor and agent notes are in
