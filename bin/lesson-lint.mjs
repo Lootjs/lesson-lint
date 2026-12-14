@@ -61,6 +61,13 @@ function fail(msg, code = 2) {
 async function main() {
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h' || values.help) return console.log(HELP)
 
+  // Commands that write rules, the baseline or their exports: what they write is trusted by the Bash guard (guard.mjs).
+  if (['add', 'baseline', 'export', 'init'].includes(cmd) || (cmd === 'hook' && positionals[0] === 'stop')) {
+    const { readGuarded, recordTrusted } = await import('../src/guard.mjs')
+    const before = readGuarded(root)
+    process.on('exit', () => { try { recordTrusted(root, before) } catch { /* the command's own result stands */ } })
+  }
+
   if (cmd === 'hook') {
     const { HOOKS } = await import('../src/hooks.mjs')
     const fn = HOOKS[positionals[0]]
@@ -254,7 +261,7 @@ async function main() {
     const { readLog, summarize } = await import('../src/stats.mjs')
     const s = summarize(readLog(root))
     if (values.json) return out(s)
-    console.log(`${s.edits} checked edits, ${s.stops} stop checks, ${s.denied} refused edits of .lessons/, ${s.corrections} corrections noticed` + (s.hookMs ? `; hook time median ${s.hookMs.median} ms, p95 ${s.hookMs.p95} ms` : ''))
+    console.log(`${s.edits} checked edits, ${s.stops} stop checks, ${s.denied} refused edits of .lessons/, ${s.restored} files restored after Bash, ${s.corrections} corrections noticed` + (s.hookMs ? `; hook time median ${s.hookMs.median} ms, p95 ${s.hookMs.p95} ms` : ''))
     for (const r of s.rules) console.log(`${r.rule}: caught ${r.caught}, fixed after feedback ${r.fixed}, still open ${r.open}, at stop ${r.atStop} (${r.files} files)`)
     if (!s.rules.length) console.log('no rule has caught anything yet')
     return

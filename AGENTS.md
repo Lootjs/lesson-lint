@@ -29,8 +29,10 @@ lesson-lint turns agent corrections into ast-grep rules that Claude Code hooks c
   `npx lesson-lint …`.
 - **The command list exists three times:** the help text in `bin/lesson-lint.mjs`, the Commands section of
   README and the skill. Update all of them when a command or flag changes.
-- **The `PROTECTED` paths in `src/hooks.mjs`** cover every file under `.lessons/` that holds rules or is generated
-  from them. Add any new generated file to it, so an agent can't loosen a rule by editing it.
+- **The guarded paths in `src/guard.mjs`** (`GUARDED`, and `DIRS`/`FILES` for the snapshots) cover every file
+  that holds rules or is generated from them. Add any new generated file to both, so an agent can't loosen a rule
+  by editing it. `guard.mjs` uses only Node built-ins, because `hooks.mjs` imports it statically. A command that
+  writes guarded files is listed in `main()` of `bin/lesson-lint.mjs`, which records what it wrote as trusted.
 - **The exported ESLint/oxlint plugin has no dependencies,** so users can drop lesson-lint and keep the plugin.
   The code that `src/export.mjs` generates imports nothing.
 - **The `candidates` scoring is tuned on a private labelled set** (`test/fixtures/private/`, gitignored).

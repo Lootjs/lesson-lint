@@ -1,10 +1,10 @@
 {
   "hooks": {
     "PostToolUse": [
-      { "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/lesson-lint.mjs\" hook post-tool-use", "timeout": 30 }] }
+      { "matcher": "Edit|Write|MultiEdit|Bash", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/lesson-lint.mjs\" hook post-tool-use", "timeout": 30 }] }
     ],
     "PreToolUse": [
-      { "matcher": "Edit|Write|MultiEdit", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/lesson-lint.mjs\" hook pre-tool-use", "timeout": 30 }] }
+      { "matcher": "Edit|Write|MultiEdit|Bash", "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/lesson-lint.mjs\" hook pre-tool-use", "timeout": 30 }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/lesson-lint.mjs\" hook stop", "timeout": 30 }] }

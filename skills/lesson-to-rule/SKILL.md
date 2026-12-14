@@ -96,8 +96,11 @@ npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
   does not match the lesson is refused.
 - `--update` replaces a rule with the same id.
 
-Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand: a hook refuses it,
-so every change goes through `add` and its tests. The same goes for the files `add` regenerates for ESLint/oxlint
+`add --baseline` and `add --update` ask the user for approval. Run each lesson-lint command on its own, not
+chained with other commands in one Bash call.
+
+Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand or through the shell: a hook
+refuses or restores it, so every change goes through `add` and its tests. The same goes for the files `add` regenerates for ESLint/oxlint
 (`.lessons/plugin.mjs`, `.lessons/eslint.config.mjs`, `.lessons/oxlint.json`, `eslint-suppressions.json`).
 
 ## 5. Report

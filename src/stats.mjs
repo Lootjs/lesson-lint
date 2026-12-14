@@ -40,16 +40,17 @@ export function summarize(entries) {
   const r = id => (rules[id] ??= { rule: id, caught: 0, fixed: 0, open: 0, atStop: 0, files: new Set() })
   const open = new Map() // `${session}|${file}|${rule}` -> true
   const ms = []
-  let edits = 0, stops = 0, denied = 0, corrections = 0
+  let edits = 0, stops = 0, denied = 0, restored = 0, corrections = 0
   for (const e of entries) {
     if (typeof e.ms === 'number') ms.push(e.ms)
     if (e.hook === 'user-prompt-submit' && e.correction) corrections++
     if (e.hook === 'pre-tool-use' && e.denied) denied++
+    if (Array.isArray(e.restored)) restored += e.restored.length
     if (e.hook === 'stop') {
       stops++
       for (const id of Object.keys(e.flagged ?? {})) r(id).atStop++
     }
-    if (e.hook !== 'post-tool-use') continue
+    if (e.hook !== 'post-tool-use' || !e.file) continue // a Bash call has no file
     edits++
     const flagged = e.flagged ?? {}
     for (const [key] of open) {
@@ -65,7 +66,7 @@ export function summarize(entries) {
   for (const key of open.keys()) r(key.split('|')[2]).open++
   ms.sort((a, b) => a - b)
   return {
-    edits, stops, denied, corrections,
+    edits, stops, denied, restored, corrections,
     hookMs: ms.length ? { median: ms[Math.floor(ms.length / 2)], p95: ms[Math.floor(ms.length * 0.95)] } : null,
     rules: Object.values(rules).map(x => ({ ...x, files: x.files.size })).sort((a, b) => b.caught - a.caught),
   }

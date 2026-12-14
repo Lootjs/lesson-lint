@@ -238,3 +238,118 @@ test('LL-01: baseline --prune converts counts from an older baseline using HEAD'
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+const DEBUGGER_DRAFT = `id: no-debugger
+language: TypeScript
+message: Remove debugger statements.
+rule:
+  kind: debugger_statement
+tests:
+  invalid: [debugger]
+  valid: [x()]
+`
+
+test('LL-12: rules and the baseline are guarded against shell commands', () => {
+  const dir = project({ 'src/log.ts': "console.log('old')\n" })
+  const RULE = join(dir, '.lessons/rules/no-console-log.yml')
+  const BASE = join(dir, '.lessons/baseline.json')
+  // One Bash call: the hook before it, the command (simulated), the hook after it.
+  let n = 0
+  const bash = (command, run) => {
+    const call = { tool_name: 'Bash', tool_use_id: `t${++n}`, tool_input: { command }, cwd: dir, session_id: 's' }
+    const pre = cli(dir, ['hook', 'pre-tool-use'], call)
+    run?.()
+    const post = cli(dir, ['hook', 'post-tool-use'], call)
+    return { pre: pre.out && JSON.parse(pre.out), post: post.out && JSON.parse(post.out) }
+  }
+  try {
+    assert.equal(cli(dir, ['init']).code, 0)
+    const settings = JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8'))
+    assert.equal(settings.hooks.PreToolUse[0].matcher, 'Edit|Write|MultiEdit|Bash')
+    assert.equal(settings.hooks.PostToolUse[0].matcher, 'Edit|Write|MultiEdit|Bash')
+    writeFileSync(join(dir, '.lessons/drafts/no-console-log.yml'), CONSOLE_DRAFT)
+    assert.equal(cli(dir, ['add', '.lessons/drafts/no-console-log.yml', '--baseline']).code, 0)
+    commit(dir)
+    const v1 = readFileSync(RULE, 'utf8')
+
+    // A stricter version, added by lesson-lint and committed.
+    writeFileSync(join(dir, '.lessons/drafts/no-console-log.yml'), CONSOLE_DRAFT.replace('console.log($$$)', () => 'console.$M($$$)').replace('valid: [logger.info(1)]', 'valid: [logger.info(1), consoleX.log(1)]'))
+    assert.equal(cli(dir, ['add', '.lessons/drafts/no-console-log.yml', '--update', '--baseline']).code, 0)
+    commit(dir)
+    const v2 = readFileSync(RULE, 'utf8')
+    assert.notEqual(v1, v2)
+    const base = readFileSync(BASE, 'utf8')
+
+    // sed on a rule
+    let r = bash(`sed -i 's/console/nothing/' .lessons/rules/no-console-log.yml`, () => writeFileSync(RULE, v2.replace(/console/g, 'nothing')))
+    assert.equal(r.pre, '')
+    assert.equal(r.post.decision, 'block')
+    assert.match(r.post.reason, /restored \.lessons\/rules\/no-console-log\.yml/)
+    assert.equal(readFileSync(RULE, 'utf8'), v2)
+
+    // git checkout of an older rule
+    r = bash('git checkout HEAD~1 -- .lessons/rules/no-console-log.yml', () => {
+      execFileSync('git', ['checkout', 'HEAD~1', '--', '.lessons/rules/no-console-log.yml'], { cwd: dir })
+      assert.equal(readFileSync(RULE, 'utf8'), v1, 'the checkout happened')
+    })
+    assert.equal(r.post.decision, 'block')
+    assert.equal(readFileSync(RULE, 'utf8'), v2)
+    assert.equal(execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: dir, encoding: 'utf8' }), '', 'the old rule is unstaged too')
+
+    // a deleted rule, and a rewritten baseline
+    r = bash('rm .lessons/rules/no-console-log.yml && echo {} > .lessons/baseline.json', () => { rmSync(RULE); writeFileSync(BASE, '{}\n') })
+    assert.match(r.post.reason, /\.lessons\/baseline\.json, \.lessons\/rules\/no-console-log\.yml/)
+    assert.equal(readFileSync(RULE, 'utf8'), v2)
+    assert.equal(readFileSync(BASE, 'utf8'), base)
+
+    // A lesson-lint command chained after the edit does not make it trusted.
+    r = bash('echo {} > .lessons/baseline.json; npx lesson-lint baseline --prune', () => { writeFileSync(BASE, '{}'); cli(dir, ['baseline', '--prune']) })
+    assert.equal(r.post.decision, 'block')
+    assert.equal(readFileSync(BASE, 'utf8'), base)
+
+    // What a lesson-lint command writes on its own stays.
+    writeFileSync(join(dir, '.lessons/drafts/no-debugger.yml'), DEBUGGER_DRAFT)
+    r = bash('npx lesson-lint add .lessons/drafts/no-debugger.yml', () => assert.equal(cli(dir, ['add', '.lessons/drafts/no-debugger.yml']).code, 0))
+    assert.deepEqual([r.pre, r.post], ['', ''])
+    assert.ok(existsSync(join(dir, '.lessons/rules/no-debugger.yml')))
+
+    // The agent freezing its own new violation, or replacing a rule, needs the user's approval.
+    writeFileSync(join(dir, 'src/log.ts'), "console.log('old')\nconsole.log('mine')\n")
+    for (const command of [
+      'npx lesson-lint add .lessons/drafts/no-console-log.yml --update --baseline',
+      `node "${BIN}" add .lessons/drafts/x.yml --up"date"`,
+      'cd src && npx lesson-lint add ../.lessons/drafts/x.yml --baseline',
+    ]) assert.equal(bash(command).pre.hookSpecificOutput.permissionDecision, 'ask', command)
+    for (const command of ['npx lesson-lint add .lessons/drafts/x.yml', 'npx lesson-lint scan --changed', 'git add -A']) assert.equal(bash(command).pre, '', command)
+
+    // At stop: a guarded file changed without any hook seeing it (by another tool, or before this session).
+    writeFileSync(join(dir, 'src/log.ts'), "console.log('old')\n")
+    writeFileSync(RULE, v2.replace(/console/g, 'nothing'))
+    const stop = JSON.parse(cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 's' }).out)
+    assert.match(stop.reason, /\.lessons\/rules\/no-console-log\.yml changed outside lesson-lint commands/)
+    assert.equal(cli(dir, ['hook', 'stop'], { cwd: dir, stop_hook_active: true }).out, '', 'never blocks twice in a row')
+    // Restoring it from HEAD is trusted, and the next stop is clean.
+    r = bash('git checkout -- .lessons/rules/no-console-log.yml', () => execFileSync('git', ['checkout', '--', '.lessons/rules/no-console-log.yml'], { cwd: dir }))
+    assert.equal(r.post, '')
+    assert.equal(cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 's' }).out, '')
+
+    assert.equal(cli(dir, ['stats', '--json']).json().restored, 5)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-12: init gives hooks from an older lesson-lint the Bash matcher', () => {
+  const dir = project({ 'a.ts': 'x\n' })
+  try {
+    mkdirSync(join(dir, '.claude'), { recursive: true })
+    const old = { hooks: { PreToolUse: [{ matcher: 'Edit|Write|MultiEdit', hooks: [{ type: 'command', command: `node "${BIN}" hook pre-tool-use` }] }] } }
+    writeFileSync(join(dir, '.claude/settings.json'), JSON.stringify(old))
+    cli(dir, ['init'])
+    const s = JSON.parse(readFileSync(join(dir, '.claude/settings.json'), 'utf8'))
+    assert.equal(s.hooks.PreToolUse.length, 1)
+    assert.equal(s.hooks.PreToolUse[0].matcher, 'Edit|Write|MultiEdit|Bash')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -2,18 +2,20 @@ import { existsSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extOf, LANG_EXT, toPosix } from './files.mjs'
+import { GUARDED, needsApproval, restoreAfterBash, saveSnapshot, untrustedChanges } from './guard.mjs'
 
 // Claude Code hooks. Each reads the hook JSON from stdin and returns { stdout, code }.
 // napi is loaded lazily so a hook on a file we cannot lint costs only Node's startup.
 //
-//   post-tool-use       after Edit/Write: lint the edited file, feed violations over the baseline back to the agent
-//   pre-tool-use        before Edit/Write: refuse direct edits of .lessons/rules, rule-tests and baseline.json
-//   stop                before the agent finishes: lint every changed file (catches edits made through Bash), once
+//   post-tool-use       after Edit/Write: lint the edited file, feed violations over the baseline back to the agent;
+//                       after Bash: restore guarded files the command changed (guard.mjs)
+//   pre-tool-use        before Edit/Write: refuse direct edits of guarded files (rules, tests, baseline, exports);
+//                       before Bash: snapshot them, and ask the user before `add --baseline` / `add --update`
+//   stop                before the agent finishes: refuse guarded files changed outside lesson-lint, then lint every
+//                       changed file (catches edits made through Bash), once
 //   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill
 
 const LINTABLE = new Set(Object.values(LANG_EXT).flat())
-// Rules, examples, the baseline and everything generated from them (`export`). Case: Windows and macOS file systems ignore it.
-const PROTECTED = /^\.lessons\/(rules|rule-tests)\/|^\.lessons\/(baseline\.json|config\.json|plugin\.mjs|eslint\.config\.mjs|oxlint\.json)$|^eslint-suppressions\.json$/i
 
 /**
  * The lint engine (rules.mjs / scan.mjs need @ast-grep/napi). Installed as a Claude Code plugin, lesson-lint has no
@@ -53,8 +55,14 @@ const editedFile = input => {
   return typeof p === 'string' ? p : null
 }
 
+// Pairs the snapshot taken before a Bash call with the check after it.
+const bashId = input => input.tool_use_id ?? `${input.session_id}\0${input.tool_input?.command}`
+
+const WORKFLOW = 'Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule\'s tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.'
+
 export async function postToolUse(input) {
   const root = projectRoot(input)
+  if (input.tool_name === 'Bash') return postBash(root, input)
   const file = relPath(root, editedFile(input))
   if (!file || !LINTABLE.has(extOf(file)) || file.startsWith('.lessons/') || !hasRules(root)) return ok()
   const { loadRules } = await engine(root, 'rules')
@@ -72,6 +80,14 @@ export async function stop(input) {
   if (input.stop_hook_active) return ok()
   const root = projectRoot(input)
   if (!hasRules(root)) return ok()
+  // Checked before the ratchet below writes the baseline, which would otherwise build on an untrusted one.
+  const untrusted = untrustedChanges(root)
+  if (untrusted.length) {
+    return { log: { root, session: input.session_id, untrusted }, ...json({
+      decision: 'block',
+      reason: `lesson-lint: ${untrusted.join(', ')} changed outside lesson-lint commands. If you changed ${untrusted.length > 1 ? 'them' : 'it'}, restore ${untrusted.length > 1 ? 'them' : 'it'} (\`git checkout -- <file>\`; delete a new file) and go through the draft workflow instead: ${WORKFLOW} If the user made the change, tell the user that lesson-lint flagged it.`,
+    }) }
+  }
   const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
@@ -95,15 +111,39 @@ export async function stop(input) {
   return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' }), log }
 }
 
+function postBash(root, input) {
+  if (!hasRules(root)) return ok()
+  const restored = restoreAfterBash(root, bashId(input))
+  if (!restored.length) return ok()
+  return { log: { root, session: input.session_id, restored }, ...json({
+    decision: 'block',
+    reason: `lesson-lint restored ${restored.join(', ')}: the command changed ${restored.length > 1 ? 'these files' : 'this file'}, and only lesson-lint commands may. ${WORKFLOW} Run a lesson-lint command on its own, not chained with other commands.`,
+  }) }
+}
+
 export function preToolUse(input) {
   const root = projectRoot(input)
+  if (input.tool_name === 'Bash') return preBash(root, input)
   const file = relPath(root, editedFile(input))
-  if (!file || !PROTECTED.test(file)) return ok()
+  if (!file || !GUARDED.test(file)) return ok()
   return { log: { root, session: input.session_id, file, denied: true }, ...json({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: `${file} is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and \`npx lesson-lint add <draft> --update\`, which re-runs the rule's tests; the baseline changes only through \`npx lesson-lint add --baseline\` or \`npx lesson-lint baseline --prune\`; the ESLint/oxlint files are regenerated from them by \`npx lesson-lint export\`. Change a rule only when the user asked for it.`,
+      permissionDecisionReason: `${file} is managed by lesson-lint. ${WORKFLOW}`,
+    },
+  }) }
+}
+
+function preBash(root, input) {
+  if (!hasRules(root)) return ok()
+  saveSnapshot(root, bashId(input))
+  if (!needsApproval(input.tool_input?.command)) return ok()
+  return { log: { root, session: input.session_id, asked: true }, ...json({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'ask',
+      permissionDecisionReason: 'lesson-lint: `add --baseline` freezes every current match of the rule, new ones included, and `add --update` replaces a rule. Approve only if you reviewed the matches or the rule change.',
     },
   }) }
 }
