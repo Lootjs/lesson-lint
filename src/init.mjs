@@ -8,8 +8,8 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BIN = join(PKG_ROOT, 'bin', 'lesson-lint.mjs')
 
 const EVENTS = [
-  ['PostToolUse', 'Edit|Write|MultiEdit', 'post-tool-use'],
-  ['PreToolUse', 'Edit|Write|MultiEdit', 'pre-tool-use'],
+  ['PostToolUse', 'Edit|Write|MultiEdit|Bash', 'post-tool-use'],
+  ['PreToolUse', 'Edit|Write|MultiEdit|Bash', 'pre-tool-use'],
   ['Stop', null, 'stop'],
   ['UserPromptSubmit', null, 'user-prompt-submit'],
 ]
@@ -74,15 +74,17 @@ export function init(root, { force = false, hooks = true, skill: withSkill = tru
     for (const [event, matcher, name] of EVENTS) {
       if (!Array.isArray(settings.hooks[event])) settings.hooks[event] = settings.hooks[event] ? [settings.hooks[event]] : []
       const list = settings.hooks[event]
-      const has = list.some(g => g.hooks?.some(h => /lesson-lint(\.mjs)?["']?\s+hook\s/.test(h.command ?? '')))
-      if (has) continue
+      const ours = list.find(g => g.hooks?.some(h => /lesson-lint(\.mjs)?["']?\s+hook\s/.test(h.command ?? '')))
+      // A hook from an older lesson-lint gets the current matcher (Bash was added for the guard).
+      if (ours && matcher && ours.matcher !== matcher) { ours.matcher = matcher; added++ }
+      if (ours) continue
       list.push({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: hookCommand(root, name), timeout: 30 }] })
       added++
     }
     if (added) {
       mkdirSync(dirname(p), { recursive: true })
       writeFileSync(p, JSON.stringify(settings, null, 2) + '\n')
-      done.push(`added ${added} hook(s) to .claude/settings.json`)
+      done.push(`added or updated ${added} hook(s) in .claude/settings.json`)
     }
   }
   return done

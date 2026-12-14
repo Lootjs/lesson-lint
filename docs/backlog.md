@@ -55,7 +55,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   - Refuse `--baseline` while a match is marked as a false positive. Test a rule that matches one real
     violation and one valid call in the same project.
 
-- [ ] **LL-12 — Protect rules and the baseline from shell commands.**
+- [x] **LL-12 — Protect rules and the baseline from shell commands.**
   The `PreToolUse` guard is registered only for `Edit|Write|MultiEdit` ([init](../src/init.mjs)).
   `sed -i` on `.lessons/rules/*.yml` or a rewritten `baseline.json` through Bash is not refused, and
   the Stop hook scans source files, not `.lessons/`. The [README](../README.md) says an agent can't

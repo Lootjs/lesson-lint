@@ -43,9 +43,16 @@ or name a line of CLAUDE.md. The skill has the agent:
 | hook | does |
 |---|---|
 | PostToolUse (Edit/Write/MultiEdit) | lints the edited file; new violations go back to the agent as `decision: block` with the rule's message |
-| Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop |
-| PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`, so an agent can't loosen a rule to get past it |
+| Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop. First it blocks once if a guarded file (below) changed outside lesson-lint commands |
+| PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`. Before a Bash call it snapshots those files, and it asks the user before `lesson-lint add --update` or `add --baseline` |
+| PostToolUse (Bash) | restores a guarded file that the command changed, unless the new content is in HEAD or was written by a lesson-lint command, and tells the agent |
 | UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists |
+
+The tests cover `sed -i` on a rule, `git checkout` of an older rule, a deleted rule, a rewritten baseline and
+`sed … ; lesson-lint baseline --prune` in one call: each is restored. Limits: the approval check reads the
+command text, so a script that runs `add --baseline` gets past it; trust is kept in
+`.git/lesson-lint/trusted.json`, which an agent set on bypassing the guard can forge; a change you make by hand
+to a rule is reported at Stop until you commit it.
 
 Hook time on a 576-file Nuxt repo was 70–210 ms per edit and 170–440 ms at stop. Six live agent runs on that
 repo, including a correction turned into a rule by the agent and a violation it fixed after the hook's report, are in
