@@ -333,3 +333,14 @@ test('LL-05: candidates reads project skills in both trees, skips lesson-lint\'s
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-11: messageGaps and diagnostic', async () => {
+  const { diagnostic, messageGaps } = await import('../src/rules.mjs')
+  assert.equal(messageGaps({ message: 'Forbidden' }).length, 3)
+  assert.deepEqual(messageGaps({ message: 'Forbidden', metadata: { lesson: 'x' } }).map(g => g.split(':')[0]), ['what is wrong', 'what to write instead'])
+  assert.deepEqual(messageGaps({ message: 'Use the logger, not console.log', metadata: { lesson: 'x' } }), [])
+  assert.deepEqual(messageGaps({ message: 'Setting innerHTML runs untrusted markup', metadata: { replacement: 'textContent', skill: 'security' } }), [])
+  assert.deepEqual(messageGaps({ message: 'Не импортируй из корня пакета, бери подпути', metadata: { reference: 'ADR-7' } }), [])
+  assert.equal(diagnostic({ message: 'No moment.', metadata: { replacement: 'dayjs.', reference: 'ADR-3', skill: 'dates' } }), 'No moment. Instead: dayjs. See ADR-3. Load skill: dates.')
+  assert.equal(diagnostic({ message: 'Use dayjs (ADR-3)', metadata: { replacement: 'dayjs', reference: 'ADR-3' } }), 'Use dayjs (ADR-3)')
+})

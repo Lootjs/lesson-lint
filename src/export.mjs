@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DIR, loadRules, ruleLangs, matchText } from './rules.mjs'
+import { DIR, diagnostic, loadRules, ruleLangs, matchText } from './rules.mjs'
 import { globToRegExp, inScope } from './glob.mjs'
 import { extOf, LANG_EXT, listFiles, vueScripts } from './files.mjs'
 import { frozenCount, readBaseline } from './scan.mjs'
@@ -64,7 +64,7 @@ function lessonData(r) {
     if (!p.includes('/')) p = '**/' + p
     return globToRegExp(p.replace(/\/$/, '')).source
   }
-  return { selector: r.metadata.selector, message: r.message, lesson: r.metadata.lesson ?? null, exts, files: (r.files ?? []).map(re), ignores: (r.ignores ?? []).map(re) }
+  return { selector: r.metadata.selector, message: diagnostic(r), lesson: r.metadata.lesson ?? null, exts, files: (r.files ?? []).map(re), ignores: (r.ignores ?? []).map(re) }
 }
 
 /**

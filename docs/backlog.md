@@ -102,7 +102,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   that config entry, scoped by `files` and with a `message`. Verify it with the project's own ESLint
   run. Keep ast-grep for lessons the linter cannot express and for projects without one. Decide how
   hooks, `stats` and the `Lint-enforced lessons` section track a rule that lives in the ESLint config.
-- [ ] **LL-11 — Make the rule message stand on its own before removing the prose.**
+- [x] **LL-11 — Make the rule message stand on its own before removing the prose.**
   After `add --source` removes the bullet, the diagnostic is all a later session sees. Today any
   `message` is accepted. Require the message to say what is wrong, what to write instead and where the
   lesson came from (the doc line, an ADR or the correction). Consider `replacement`, `reference` and

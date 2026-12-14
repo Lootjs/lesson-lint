@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import YAML from 'yaml'
-import { DIR, loadRules, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
+import { DIR, diagnostic, loadRules, messageGaps, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
 import { eligibleFiles, freeze, readBaseline, scanRule, writeBaseline } from './scan.mjs'
 import { listFiles, toPosix } from './files.mjs'
 import { checkSelector, formats, loadEslint, notExportable, writeExports } from './export.mjs'
@@ -48,6 +48,8 @@ export function tryDraft(root, path) {
     const scope = [`language ${rule.language}`, rule.files && `files ${JSON.stringify(rule.files)}`, rule.ignores && `ignores ${JSON.stringify(rule.ignores)}`].filter(Boolean).join(', ')
     warnings.push(`No file in the project is in the rule's scope (${scope}), so it checks nothing yet. Fix the language or files, unless the rule is for files that do not exist yet.`)
   }
+  const gaps = messageGaps(rule)
+  if (gaps.length) warnings.push(`The message does not stand on its own; it does not say ${gaps.join('; ')}. add --source keeps the text rule until it does.`)
   return {
     id: rule.id,
     verdict: !t.ok || selector?.ok === false ? 'fix-rule' : !eligible.length ? 'no-files' : matches.length ? 'review-matches' : 'ready',
@@ -126,9 +128,12 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   const { rule, tests } = readDraft(path)
   // The instruction file changes last: first find the bullet (nothing written when it is missing or ambiguous), then
   // save the rule and its tests and read them back, and only then remove the text rule they replace.
+  // A message that does not carry the bullet's meaning cannot replace it: the bullet stays and the rule is listed.
   let lesson = null
+  const gaps = messageGaps({ ...rule, metadata: { lesson: true, ...rule.metadata } })
   if (source) {
-    try { lesson = planTextRule(root, source, rule.id, rule.metadata?.lesson, rule.message) } catch (e) { return { ok: false, reason: e.message, ...res } }
+    const sectionIn = folderDoc(root, rule, resolve(root, /^(.+?)(?::\d+)?$/.exec(source)[1]))
+    try { lesson = planTextRule(root, source, rule.id, rule.metadata?.lesson, diagnostic(rule), { keep: gaps.length > 0, sectionIn }) } catch (e) { return { ok: false, reason: e.message, ...res } }
     rule.metadata = { ...rule.metadata, source: lesson.source, ...(rule.metadata?.lesson ? {} : { lesson: lesson.text }) }
   }
   const testsFile = { id: rule.id, valid: tests.valid ?? [], invalid: tests.invalid ?? [] }
@@ -147,7 +152,10 @@ export function addDraft(root, path, { baseline = false, source = null, update =
     })
     return { ok: false, reason: `${e.message}${lesson ? `; ${lesson.source} is unchanged` : ''}`, ...res }
   }
-  if (lesson) writeFileSync(lesson.file, lesson.content)
+  if (lesson) {
+    writeFileSync(lesson.file, lesson.content)
+    if (lesson.section) writeFileSync(lesson.section.file, lesson.section.content)
+  }
   const b = readBaseline(root)
   delete b[rule.id]
   if (baseline && res.project.matches) b[rule.id] = freeze(scanRule(root, rule).map(m => ({ ...m, rule: rule.id })))[rule.id] ?? {}
@@ -156,7 +164,9 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   const exported = formats(root).length ? writeExports(root).written : []
   return { ok: true, id: rule.id, saved: `${DIR}/rules/${rule.id}.yml`, frozen: baseline ? res.project.matches : 0, tests: res.tests,
     ...(exported.length ? { exported } : {}),
-    source: lesson ? { line: lesson.source, removed: lesson.text, partial: lesson.partial } : null }
+    source: !lesson ? null
+      : lesson.kept ? { line: lesson.source, kept: true, why: `the message does not say ${gaps.join('; ')}. Improve it and run add --update --source to remove the text rule`, listedIn: lesson.listedIn }
+        : { line: lesson.source, removed: lesson.text, partial: lesson.partial, listedIn: lesson.listedIn } }
 }
 
  /**
@@ -241,7 +251,7 @@ const HALF = 0.5
  *   every removal) cannot delete a different rule.
  * Returns { file, content, source, text, partial } with the removed text.
  */
-export function planTextRule(root, source, id, lesson = null, message = '') {
+export function planTextRule(root, source, id, lesson = null, message = '', { keep = false, sectionIn = null } = {}) {
   const m = /^(.+?)(?::(\d+))?$/.exec(source)
   const file = resolve(root, m[1])
   if (!existsSync(file)) throw new Error(`${m[1]} does not exist`)
@@ -270,24 +280,65 @@ export function planTextRule(root, source, id, lesson = null, message = '') {
     if (best.length > 1) throw new Error(`${best.length} bullets in ${m[1]} match the lesson equally; pass --source ${m[1]}:LINE with one of them:${show(best)}`)
     block = best[0]
   }
+  const rel = toPosix(relative(root, file))
+  const at = `${rel}:${block.start + 1}`
   let removedText = block.text
-  const kept = lesson ? keepOtherSentences(block.text, lesson) : null
-  if (kept) {
+  const kept = keep ? null : lesson ? keepOtherSentences(block.text, lesson) : null
+  if (keep) removedText = null
+  else if (kept) {
     // The bullet holds more guidance than this lesson: drop only the lesson's sentence(s).
     const prefix = /^\s*(?:[-*+]|\d+\.)\s+/.exec(lines[block.start])[0]
     lines.splice(block.start, block.end - block.start, prefix + kept.keep)
     removedText = kept.removed
   } else lines.splice(block.start, block.end - block.start)
-  writeSection(lines, id, message)
-  const rel = toPosix(relative(root, file))
-  return { file, content: lines.join(eol), source: `${rel}:${block.start + 1}`, text: removedText, partial: Boolean(kept) }
+  // The rule is listed in the folder's own doc when it covers one folder, so it loads only when an agent works there.
+  let section = null
+  if (sectionIn && resolve(sectionIn) !== file) {
+    const sraw = readFileSync(sectionIn, 'utf8')
+    const slines = sraw.split(/\r?\n/)
+    writeSection(slines, id, message)
+    section = { file: sectionIn, content: slines.join(sraw.includes('\r\n') ? '\r\n' : '\n') }
+  } else writeSection(lines, id, message)
+  return { file, content: lines.join(eol), source: at, text: removedText ?? block.own, partial: Boolean(kept), kept: keep,
+    section, listedIn: section ? toPosix(relative(root, section.file)) : rel }
 }
 
-/** planTextRule, then write the file. Returns { source, text, partial }. */
-export function removeTextRule(root, source, id, lesson = null, message = '') {
-  const { file, content, ...plan } = planTextRule(root, source, id, lesson, message)
+/** planTextRule, then write the file(s). Returns { source, text, partial, kept, listedIn }. */
+export function removeTextRule(root, source, id, lesson = null, message = '', opts = {}) {
+  const { file, content, section, ...plan } = planTextRule(root, source, id, lesson, message, opts)
   writeFileSync(file, content)
+  if (section) writeFileSync(section.file, section.content)
   return plan
+}
+
+const DOCS = ['CLAUDE.md', 'AGENTS.md']
+
+/**
+ * The CLAUDE.md or AGENTS.md of the one folder all of the rule's `files` globs are in (or of its nearest parent below
+ * the root), when that is not `sourceFile`; null when the rule covers more than one folder or no such doc exists.
+ * @param {string} root
+ * @param {{files?: string[]}} rule
+ * @param {string} sourceFile absolute path
+ * @returns {string|null} absolute path
+ */
+export function folderDoc(root, rule, sourceFile) {
+  const globs = rule.files ?? []
+  if (!globs.length) return null
+  const fixed = globs.map(g => {
+    const parts = g.replace(/^\.\//, '').split('/').slice(0, -1)
+    const i = parts.findIndex(p => /[*?[{!]/.test(p))
+    return i < 0 ? parts : parts.slice(0, i)
+  })
+  let common = fixed[0]
+  for (const f of fixed) { let n = 0; while (n < common.length && common[n] === f[n]) n++; common = common.slice(0, n) }
+  const names = [...new Set([sourceFile.split(/[\\/]/).pop(), ...DOCS])].filter(n => DOCS.includes(n))
+  for (let n = common.length; n > 0; n--) {
+    for (const name of names) {
+      const doc = resolve(root, ...common.slice(0, n), name)
+      if (existsSync(doc)) return doc === resolve(sourceFile) ? null : doc
+    }
+  }
+  return null
 }
 
 /**

@@ -41,7 +41,11 @@ or name a line of CLAUDE.md. The skill has the agent:
    with `--source CLAUDE.md` removes the text rule it replaces and adds a pointer line under
    `## Lint-enforced lessons`. It removes a bullet only when that bullet holds every word of the rule's
    `metadata.lesson` and no other bullet does (one that says the lesson exactly wins), and only after the rule is
-   saved; otherwise the file stays as it was and `add` lists the candidates.
+   saved; otherwise the file stays as it was and `add` lists the candidates. After the bullet is gone, the rule's
+   diagnostic is all a later session reads, so the bullet stays (`source.kept`) until the diagnostic says what is
+   wrong, what to write instead (in the message or `metadata.replacement`) and where the lesson came from
+   (`metadata.lesson`, `reference` or `skill`, the last two added to the diagnostic). A rule whose `files` cover
+   one folder is listed in that folder's own `CLAUDE.md`/`AGENTS.md` when it has one.
 
 ## What happens after every edit
 

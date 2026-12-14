@@ -16,6 +16,7 @@ Usage: lesson-lint <command> [options]
   add <draft.yml> [--baseline] [--source FILE:LINE] [--update]
                                   save a checked draft; --baseline freezes existing matches,
                                   --source removes the text rule it replaces from CLAUDE.md/AGENTS.md
+                                  (kept while the rule's message does not stand on its own)
   test [id...]                    run the rules' own examples
   scan [files...] [--changed] [--all] [--json]
                                   lint the project (or files); exits 1 on violations over the baseline

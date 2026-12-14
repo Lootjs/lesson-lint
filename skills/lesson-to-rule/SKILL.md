@@ -48,6 +48,9 @@ rule:
 metadata:
   lesson: "Never import from '@acme/ui', use the component sub-path."   # the user's words
   languages: [JavaScript, Tsx]     # optional: run the same rule in more languages
+  replacement: "import Button from '@acme/ui/components/Button'"   # optional: what to write instead
+  reference: docs/adr/012-ui-kit.md # optional: where the lesson is written down (doc line, ADR, link)
+  skill: ui-kit                    # optional: a project skill that covers the lesson
 tests:
   invalid:                         # must match (at least one)
     - import { Button } from '@acme/ui'
@@ -108,6 +111,11 @@ npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
   pass `FILE:LINE` with the right one. When the bullet says more than the lesson, only the matching sentence goes
   (`source.partial: true`); check `source.removed` in the output. Lines shift after every removal, so a line that
   does not match the lesson is refused. The file changes only after the rule and its tests are saved.
+  Once the bullet is gone the diagnostic is all a later session sees: the message plus `replacement`, `reference`
+  and `skill` from `metadata`. If it does not say what is wrong, what to write instead and where the lesson came
+  from (`try` warns), the bullet stays, the rule is listed next to it, and the output has `source.kept: true` and
+  `source.why`. Improve the message and run `add --update --source` again. A rule whose `files` cover one folder
+  is listed in that folder's `CLAUDE.md`/`AGENTS.md` if it has one (`source.listedIn`).
 - `--update` replaces a rule with the same id.
 
 `add --baseline` and `add --update` ask the user for approval. Run each lesson-lint command on its own, not

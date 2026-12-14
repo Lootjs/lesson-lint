@@ -545,3 +545,41 @@ test('LL-09: add --baseline freezes only matches that were each reviewed, and no
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-11: add --source removes the prose only when the message stands on its own, and lists a one-folder rule in that folder', () => {
+  const ROOT = '# Rules\n\n- Never use innerHTML in components\n- Keep functions small\n'
+  const dir = project({ 'components/Card.ts': 'render()\n', 'components/CLAUDE.md': '# Components\n', 'CLAUDE.md': ROOT })
+  const draft = join(dir, '.lessons/drafts/no-inner-html.yml')
+  const write = (message, metadata = '') => {
+    mkdirSync(dirname(draft), { recursive: true })
+    writeFileSync(draft, `id: no-inner-html\nlanguage: TypeScript\nmessage: ${message}\nfiles: ["components/**"]\nrule:\n  pattern: $A.innerHTML = $B\nmetadata:\n  lesson: Never use innerHTML in components\n${metadata}tests:\n  invalid: [el.innerHTML = x]\n  valid: [el.textContent = x]\n`)
+  }
+  try {
+    // A bare message: try warns, add saves the rule but keeps the bullet and lists the rule next to it.
+    write('Forbidden')
+    assert.ok(cli(dir, ['try', '.lessons/drafts/no-inner-html.yml']).json().warnings.some(w => /does not stand on its own.*what is wrong.*what to write instead/.test(w)))
+    let r = cli(dir, ['add', '.lessons/drafts/no-inner-html.yml', '--source', 'CLAUDE.md'])
+    assert.equal(r.code, 0, r.out + r.err)
+    assert.equal(r.json().source.kept, true)
+    assert.match(r.json().source.why, /what to write instead/)
+    assert.match(readFileSync(join(dir, 'CLAUDE.md'), 'utf8'), /- Never use innerHTML in components\n/)
+    assert.match(readFileSync(join(dir, 'components/CLAUDE.md'), 'utf8'), /`no-inner-html`: Forbidden/)
+
+    // A message with metadata.replacement stands on its own: the bullet goes, the diagnostic carries the replacement,
+    // and the rule is listed in components/CLAUDE.md, not the root doc.
+    write('Setting innerHTML runs untrusted markup', '  replacement: set textContent, or render with the template\n  reference: docs/security.md#xss\n')
+    r = cli(dir, ['add', '.lessons/drafts/no-inner-html.yml', '--source', 'CLAUDE.md', '--update'])
+    assert.equal(r.code, 0, r.out + r.err)
+    assert.equal(r.json().source.listedIn, 'components/CLAUDE.md')
+    assert.equal(readFileSync(join(dir, 'CLAUDE.md'), 'utf8'), '# Rules\n\n- Keep functions small\n')
+    const local = readFileSync(join(dir, 'components/CLAUDE.md'), 'utf8')
+    assert.equal(local.match(/`no-inner-html`/g).length, 1)
+    assert.match(local, /Setting innerHTML runs untrusted markup Instead: set textContent, or render with the template\. See docs\/security\.md#xss\./)
+
+    writeFileSync(join(dir, 'components/Card.ts'), 'el.innerHTML = html\n')
+    const scan = cli(dir, ['scan'])
+    assert.match(scan.out, /\[no-inner-html\] Setting innerHTML runs untrusted markup Instead: set textContent.*See docs\/security\.md#xss\./)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
