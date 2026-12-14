@@ -36,7 +36,8 @@ or name a line of CLAUDE.md. The skill has the agent:
    in the project, so a too-wide rule shows up before it is saved. A draft needs at least one `invalid` and one
    `valid` example, and `try` reports how many files the rule checks, so a rule whose `files` or language match
    nothing shows up too;
-4. run `lesson-lint add`. This saves the rule and its tests, freezes existing matches with `--baseline`, and
+4. run `lesson-lint add`. This saves the rule and its tests, freezes existing matches with `--baseline` once the
+   draft's `review:` marks each one as a violation (a match marked as a false positive is refused), and
    with `--source CLAUDE.md` removes the text rule it replaces and adds a pointer line under
    `## Lint-enforced lessons`. It removes a bullet only when that bullet holds every word of the rule's
    `metadata.lesson` and no other bullet does (one that says the lesson exactly wins), and only after the rule is
@@ -84,7 +85,7 @@ entry stays a count. A swap committed before the conversion is frozen with the r
 
 ```
 init [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
-try <draft.yml>                 check a draft: schema, its examples, matches in the project (JSON)
+try <draft.yml>                 check a draft: schema, its examples, every match in the project and its review mark (JSON)
 add <draft.yml> [--baseline] [--source FILE[:LINE]] [--update]
 test [id...]                    run the rules' own examples
 scan [files...] [--changed] [--all] [--json]   exits 1 on error-level violations over the baseline, or on a rule that cannot run

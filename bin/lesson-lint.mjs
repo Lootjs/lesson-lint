@@ -11,7 +11,8 @@ Usage: lesson-lint <command> [options]
                                   set up .lessons/, the lesson-to-rule skill and Claude Code hooks;
                                   --plugin: only .lessons/ (the Claude Code plugin brings the skill and hooks);
                                   --export: also keep ESLint and/or oxlint versions of the rules (see export)
-  try <draft.yml>                 check a draft rule: schema, its examples, matches in the project (JSON)
+  try <draft.yml>                 check a draft rule: schema, its examples, every match in the project
+                                  and its review mark (JSON)
   add <draft.yml> [--baseline] [--source FILE:LINE] [--update]
                                   save a checked draft; --baseline freezes existing matches,
                                   --source removes the text rule it replaces from CLAUDE.md/AGENTS.md

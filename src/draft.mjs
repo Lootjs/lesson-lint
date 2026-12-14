@@ -9,13 +9,21 @@ import { checkSelector, formats, loadEslint, notExportable, writeExports } from 
 // A draft is one YAML file: an ast-grep rule plus `tests: { valid: [...], invalid: [...] }`.
 // `try` checks it without saving; `add` saves it as .lessons/rules/<id>.yml + .lessons/rule-tests/<id>-test.yml.
 
-const MAX_SHOWN = 15
-
+/** A draft: the rule, its `tests`, and `review` (every existing match marked, see reviewOf). */
 export function readDraft(path) {
   const raw = YAML.parse(readFileSync(path, 'utf8'))
   if (!raw || typeof raw !== 'object') throw new Error(`${path}: not a YAML object`)
-  const { tests, ...rule } = raw
-  return { rule, tests: tests ?? null }
+  const { tests, review, ...rule } = raw
+  return { rule, tests: tests ?? null, review: review && typeof review === 'object' ? review : {} }
+}
+
+/**
+ * How the draft's `review:` marks a match: 'violation', 'false-positive' or null (not reviewed). Keys are
+ * `file:line` for one match or `file` for every match in it; values start with "violation" or "false positive".
+ */
+export function reviewOf(review, m) {
+  const v = String(review[`${m.file}:${m.line}`] ?? review[m.file] ?? '')
+  return /^\s*violation\b/i.test(v) ? 'violation' : /^\s*false[- ]positive\b/i.test(v) ? 'false-positive' : null
 }
 
 /**
@@ -26,7 +34,7 @@ export function readDraft(path) {
  * project.eligible counts the files checked, so zero files and zero violations are told apart.
  */
 export function tryDraft(root, path) {
-  const { rule, tests } = readDraft(path)
+  const { rule, tests, review } = readDraft(path)
   const errors = validateRule(rule)
   const warnings = [...yamlWarnings(readFileSync(path, 'utf8')), ...shapeWarnings(rule)]
   if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, warnings, tests: null, project: null }
@@ -52,7 +60,10 @@ export function tryDraft(root, path) {
       eligible: eligible.length,
       matches: matches.length,
       files: files.length,
-      shown: matches.slice(0, MAX_SHOWN).map(m => ({ file: m.file, line: m.line, text: oneLine(m.text) })),
+      // Every match: each needs a mark in the draft's `review:` before `add --baseline` freezes it.
+      shown: matches.map(m => ({ file: m.file, line: m.line, text: oneLine(m.text), review: reviewOf(review, m) })),
+      unreviewed: matches.filter(m => !reviewOf(review, m)).length,
+      falsePositives: matches.filter(m => reviewOf(review, m) === 'false-positive').length,
     },
   }
 }
@@ -103,6 +114,12 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   if (res.exists && !update) return { ok: false, reason: `rule ${res.id} already exists; pass --update to replace it`, ...res }
   // A rule that checks no file would replace the text rule with nothing.
   if (res.verdict === 'no-files' && source) return { ok: false, reason: `the rule checks no file in the project, so it cannot replace the text rule in ${source}; fix its language or files, or add it without --source`, ...res }
+  if (res.verdict === 'review-matches' && baseline) {
+    // --baseline freezes what is there, false positives included: each match is accounted for first.
+    const where = kind => res.project.shown.filter(m => m.review === kind).slice(0, 10).map(m => `${m.file}:${m.line}`).join(', ')
+    if (res.project.falsePositives) return { ok: false, reason: `${res.project.falsePositives} match(es) are marked as false positives (${where('false-positive')}): narrow the rule and add each to tests.valid, then try again`, ...res }
+    if (res.project.unreviewed) return { ok: false, reason: `${res.project.unreviewed} of ${res.project.matches} match(es) are not reviewed (${where(null)}). Mark each in the draft's review: section, by file:line or by file, as "violation" or "false positive: <why>"`, ...res }
+  }
   if (res.verdict === 'review-matches' && !baseline) {
     return { ok: false, reason: `${res.project.matches} existing matches in ${res.project.files} files. If they are real violations, re-run with --baseline to freeze them; if not, narrow the rule`, ...res }
   }

@@ -45,7 +45,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
     nonzero, identify the broken rule and still report findings from the healthy rule.
   - Surface the failure in hooks without repeated stop attempts. Keep the broken rule's baseline intact.
 
-- [ ] **LL-09 — Account for every existing match before freezing it.**
+- [x] **LL-09 — Account for every existing match before freezing it.**
   [`try`](../src/draft.mjs) scans the project but shows only the first matches, and `add --baseline`
   freezes all of them at once. A rule that also hits valid code gets saved with its false positives frozen.
   [eslint-pattern-rules](https://github.com/clirimajeti/eslint-pattern-rules/blob/HEAD/skills/eslint-pattern-rules/SKILL.md)

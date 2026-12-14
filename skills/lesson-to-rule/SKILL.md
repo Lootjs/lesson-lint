@@ -78,9 +78,17 @@ tests:
   selector that disagrees with the rule. Fix the draft and try again.
 - `no-files`: no file in the project is in the rule's `language`, `files` and `ignores` (`project.eligible: 0`), so
   it checks nothing. Usually `files` or the language is wrong: fix it. `add --source` refuses such a rule.
-- `review-matches`: the examples pass and the project already has matches (`project.shown`). Read them.
-  False positives: narrow the rule (`not`, `inside`, `files`, `ignores`) and add the case to `valid`.
+- `review-matches`: the examples pass and the project already has matches. `project.shown` lists every one.
+  Read each and mark it in the draft's `review:` section, by `file:line` or, when every match in a file is the
+  same case, by `file`:
+  ```yaml
+  review:
+    src/legacy/api.ts: violation                     # every match in the file
+    src/log/logger.ts:12: false positive, our own logger's log method
+  ```
+  False positives: narrow the rule (`not`, `inside`, `files`, `ignores`), add the case to `valid`, and try again.
   Real old violations: they will be frozen in the baseline, so only new code is held to the rule.
+  `project.unreviewed` and `project.falsePositives` must both be 0 before `add --baseline`; it refuses otherwise.
 - `ready`: no matches in the `project.eligible` files it checked.
 
 ## 4. Save it
@@ -91,7 +99,8 @@ Ask the user before saving when there are existing matches, and show the count. 
 npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
 ```
 
-- `--baseline` freezes the existing matches (`.lessons/baseline.json`); without it `add` refuses a rule with matches.
+- `--baseline` freezes the existing matches (`.lessons/baseline.json`), once `review:` marks each as a violation;
+  without it `add` refuses a rule with matches.
 - `--source FILE` removes the text rule it replaces from that instruction file and lists the rule in the file's
   "Lint-enforced lessons" section. The bullet must hold every word of `metadata.lesson`, so copy the bullet's words
   there; a bullet that says the lesson exactly wins. When two bullets match, nothing changes and `add` lists them:

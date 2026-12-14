@@ -42,6 +42,8 @@ tests:
   valid:
     - import Button from '@acme/ui/components/Button'
     - import { theme } from '@acme/ui-theme'
+review:
+  src/old.ts: violation, the barrel import the lesson is about
 `
 
 test('init, try, add with baseline and --source, scan, hooks', () => {
@@ -155,6 +157,12 @@ rule:
 tests:
   invalid: [console.log(1)]
   valid: [logger.info(1)]
+review:
+  src/log.ts: violation
+  src/keep.ts: violation
+  src/two.ts: violation
+  src/over.ts: violation
+  src/a.ts: violation
 `
 
 const commit = dir => {
@@ -485,6 +493,46 @@ test('LL-04: a saved rule that cannot run fails scan, is reported once at stop, 
     assert.equal(other.decision, undefined)
     assert.match(other.systemMessage, /no-console-log/)
     assert.equal(cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 'other' }).out, '')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-09: add --baseline freezes only matches that were each reviewed, and none marked false positive', () => {
+  const app = Array.from({ length: 17 }, (_, i) => `console.log(${i})`).join('\n') + '\n'
+  const dir = project({ 'src/app.ts': app, 'src/service.ts': "logger.log('ok')\n" })
+  const draft = join(dir, '.lessons/drafts/no-console-log.yml')
+  const write = (pattern, valid, review) => {
+    mkdirSync(dirname(draft), { recursive: true })
+    writeFileSync(draft, `id: no-console-log\nlanguage: TypeScript\nmessage: Use the logger.\nrule:\n  pattern: ${pattern}\ntests:\n  invalid: [console.log(1)]\n  valid: [${valid}]\n${review}`)
+  }
+  const add = () => cli(dir, ['add', '.lessons/drafts/no-console-log.yml', '--baseline'])
+  try {
+    // Too wide: $X.log also takes the logger. try lists every match, past the first 15.
+    write('$X.log($$$)', 'logger.info(1)', '')
+    let t = cli(dir, ['try', '.lessons/drafts/no-console-log.yml']).json()
+    assert.deepEqual([t.verdict, t.project.matches, t.project.shown.length, t.project.unreviewed], ['review-matches', 18, 18, 18])
+    assert.ok(t.project.shown.some(m => m.file === 'src/service.ts' && m.review === null))
+    let r = add()
+    assert.equal(r.code, 1)
+    assert.match(r.json().reason, /18 of 18 match\(es\) are not reviewed/)
+
+    // Each one marked: the logger call is a false positive, so nothing is frozen.
+    write('$X.log($$$)', 'logger.info(1)', 'review:\n  src/app.ts: violation\n  src/service.ts:1: false positive, our logger has a log method\n')
+    t = cli(dir, ['try', '.lessons/drafts/no-console-log.yml']).json()
+    assert.deepEqual([t.project.unreviewed, t.project.falsePositives], [0, 1])
+    r = add()
+    assert.equal(r.code, 1)
+    assert.match(r.json().reason, /1 match\(es\) are marked as false positives \(src\/service\.ts:1\)/)
+    assert.ok(!existsSync(join(dir, '.lessons/rules/no-console-log.yml')))
+
+    // Narrowed, with the false positive as a valid test: only the real violations are frozen.
+    write('console.log($$$)', "logger.info(1), \"logger.log('ok')\"", 'review:\n  src/app.ts: violation\n')
+    r = add()
+    assert.equal(r.code, 0, r.out)
+    assert.equal(r.json().frozen, 17)
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, '.lessons/baseline.json'), 'utf8'))['no-console-log']), ['src/app.ts'])
+    assert.doesNotMatch(readFileSync(join(dir, '.lessons/rules/no-console-log.yml'), 'utf8'), /review/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

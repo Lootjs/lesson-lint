@@ -80,6 +80,8 @@ metadata:
 tests:
   invalid: ["import { ref, computed } from 'vue'"]
   valid: ["import { ref } from '#imports'"]
+review:
+  pages/[id].ts: violation
 `
 
 test('export: ESLint and oxlint pass on frozen violations, fail on new ones, and follow the ratchet', () => {
