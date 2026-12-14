@@ -23,7 +23,8 @@ Usage: lesson-lint <command> [options]
                                   and the baseline as eslint-suppressions.json; --format also saves the choice, after
                                   which add and the hooks keep the files current; --check compares the selectors with
                                   the ast-grep rules on every project file
-  baseline --prune                lower baseline counts to what the code has now (never raises them)
+  baseline --prune                drop frozen violations the code no longer has (never adds any), and convert
+                                  counts from an older baseline to fingerprints
   list [--json]                   rules with their lessons and frozen counts
   stats [--json]                  what the hooks caught (.lessons/hook.log): per rule, caught and then fixed
   candidates [files...] [--all] [--json]
@@ -133,7 +134,7 @@ async function main() {
   }
 
   if (cmd === 'scan') {
-    const { changedFiles, compareBaseline, readBaseline, scan } = await import('../src/scan.mjs')
+    const { changedFiles, compareBaseline, countEntries, readBaseline, scan } = await import('../src/scan.mjs')
     let files = values.changed ? changedFiles(root) : undefined
     if (positionals.length) {
       const { relPath } = await import('../src/hooks.mjs')
@@ -147,27 +148,35 @@ async function main() {
     const { violations, files: scanned, rules, active } = scan(root, { files })
     const broken = rules.filter(r => r.errors?.length)
     const { fresh, frozen, stale } = values.all ? { fresh: violations, frozen: [], stale: [] } : compareBaseline(violations, readBaseline(root), files ? scanned : undefined, active)
-    if (values.json) out({ files: scanned.length, rules: rules.length, violations: fresh, frozen: frozen.length, stale, broken: broken.map(r => ({ id: r.id, errors: r.errors })) })
+    const counts = countEntries(readBaseline(root))
+    if (values.json) out({ files: scanned.length, rules: rules.length, violations: fresh, frozen: frozen.length, stale: stale.map(({ keep, ...s }) => s), countEntries: counts, broken: broken.map(r => ({ id: r.id, errors: r.errors })) })
     else {
       for (const r of broken) console.log(`rule ${r.id} is broken and skipped: ${r.errors.join('; ')}`)
       for (const v of fresh) console.log(`${v.file}:${v.line}:${v.column} ${v.severity} [${v.rule}] ${v.message}\n    ${v.text.split('\n')[0].slice(0, 160)}`)
       console.log(`${fresh.length} violation(s), ${frozen.length} frozen by the baseline, ${scanned.length} files, ${rules.length} rules`)
       if (stale.length) console.log(`${stale.length} baseline entr(ies) can be lowered: npx lesson-lint baseline --prune`)
+      if (counts) console.log(`${counts} baseline entr(ies) are counts from an older lesson-lint, which miss a new violation that replaces a fixed one: npx lesson-lint baseline --prune converts them`)
     }
     process.exit(fresh.some(v => v.severity === 'error') ? 1 : 0)
   }
 
   if (cmd === 'baseline') {
-    if (!values.prune) fail('baseline only supports --prune: it lowers counts to what the code has now. New violations are frozen only through `add --baseline`.')
-    const { compareBaseline, readBaseline, scan, writeBaseline } = await import('../src/scan.mjs')
+    if (!values.prune) fail('baseline only supports --prune: it drops frozen violations the code no longer has. New violations are frozen only through `add --baseline`.')
+    const { compareBaseline, migrateCounts, readBaseline, scan, writeBaseline } = await import('../src/scan.mjs')
     const b = readBaseline(root)
-    const { violations, active } = scan(root)
+    const { violations, active, rules } = scan(root)
+    const { converted, kept } = migrateCounts(root, rules, b, violations)
     const { stale } = compareBaseline(violations, b, undefined, active)
-    for (const s of stale) b[s.rule][s.file] = s.now
+    for (const s of stale) b[s.rule][s.file] = s.keep
     writeBaseline(root, b)
-    console.log(stale.length ? stale.map(s => `${s.rule} ${s.file}: ${s.allowed} -> ${s.now}`).join('\n') : 'baseline is already tight')
+    const lines = [
+      ...converted.map(c => `${c.rule} ${c.file}: count ${c.from} -> ${c.to} fingerprint(s) from HEAD`),
+      ...kept.map(k => `${k.rule} ${k.file}: kept as a count (${k.reason})`),
+      ...stale.map(s => `${s.rule} ${s.file}: ${s.allowed} -> ${s.now}`),
+    ]
+    console.log(lines.length ? lines.join('\n') : 'baseline is already tight')
     const { formats, writeExports } = await import('../src/export.mjs')
-    if (stale.length && formats(root).length) console.log(writeExports(root).written.map(f => `wrote ${f}`).join('\n'))
+    if ((stale.length || converted.some(c => c.to < c.from)) && formats(root).length) console.log(writeExports(root).written.map(f => `wrote ${f}`).join('\n'))
     return
   }
 
@@ -229,11 +238,11 @@ async function main() {
 
   if (cmd === 'list') {
     const { loadRules } = await import('../src/rules.mjs')
-    const { readBaseline } = await import('../src/scan.mjs')
+    const { frozenCount, readBaseline } = await import('../src/scan.mjs')
     const b = readBaseline(root)
     const rules = loadRules(root).map(r => ({
       id: r.id, language: r.language, severity: r.severity, message: r.message, lesson: r.metadata?.lesson ?? null,
-      source: r.metadata?.source ?? null, frozen: Object.values(b[r.id] ?? {}).reduce((a, n) => a + n, 0), errors: r.errors,
+      source: r.metadata?.source ?? null, frozen: Object.values(b[r.id] ?? {}).reduce((a, e) => a + frozenCount(e), 0), errors: r.errors,
     }))
     if (values.json) return out(rules)
     for (const r of rules) console.log(`${r.id}  ${r.severity}  ${r.message}${r.frozen ? `  (${r.frozen} frozen)` : ''}${r.errors.length ? `  BROKEN: ${r.errors.join('; ')}` : ''}${r.lesson ? `\n    lesson: ${r.lesson}` : ''}`)

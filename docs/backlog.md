@@ -10,7 +10,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
 
 ## P0 — Make saved rules trustworthy
 
-- [ ] **LL-01 — Detect new violations when the count stays the same.**
+- [x] **LL-01 — Detect new violations when the count stays the same.**
   Freeze `console.log('old')` in a committed file. Add `console.log('new')`, then replace only the old
   call with `logger.info('old')`. Both hooks go silent, `scan` exits 0 and `stats` counts the new call as fixed.
   [Baseline comparison](../src/scan.mjs) currently checks counts before comparing matches with HEAD.

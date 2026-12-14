@@ -42,7 +42,7 @@ or name a line of CLAUDE.md. The skill has the agent:
 
 | hook | does |
 |---|---|
-| PostToolUse (Edit/Write) | lints the edited file; new violations go back to the agent as `decision: block` with the rule's message |
+| PostToolUse (Edit/Write/MultiEdit) | lints the edited file; new violations go back to the agent as `decision: block` with the rule's message |
 | Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop |
 | PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`, so an agent can't loosen a rule to get past it |
 | UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists |
@@ -50,17 +50,24 @@ or name a line of CLAUDE.md. The skill has the agent:
 Hook time on a 576-file Nuxt repo was 70–210 ms per edit and 170–440 ms at stop. Six live agent runs on that
 repo, including a correction turned into a rule by the agent and a violation it fixed after the hook's report, are in
 [docs/live-runs.md](docs/live-runs.md). The hooks only report
-violations above the baseline: a file that already had 3 frozen matches is flagged when it gets a 4th, and
-the report names the new match. Matches also present in the committed file are listed as frozen.
+matches the baseline did not freeze. A new `console.log` is flagged even when the same edit removes a frozen
+one, and the file's frozen matches are listed as ones that may stay.
 
 ## The baseline
 
 Most lessons describe code that already exists in the repo: "legacy, don't add new ones". On four real
 repos, the first draft rules matched 34 to 209 places each. Rewriting all of that before a rule can be
-enforced isn't realistic, so `add --baseline` writes per-file counts to `.lessons/baseline.json` (the shape
-ESLint uses for bulk suppressions). New code is held to the rule. Counts only go down. The stop hook lowers them for
-files changed in the session, so an old violation the agent fixed can't come back unnoticed, and
-`lesson-lint baseline --prune` does the same for the whole project.
+enforced isn't realistic, so `add --baseline` freezes them in `.lessons/baseline.json`: per rule and file, one
+fingerprint per match, a hash of its code with whitespace collapsed. A match is frozen while its code is unchanged,
+wherever it moves in the file. Any other match is new, including one that replaces a fixed violation. New code is
+held to the rule. The baseline only shrinks. The stop hook drops fixed matches for files changed in the session, so
+an old violation the agent fixed can't come back unnoticed, and `lesson-lint baseline --prune` does the same for the
+whole project.
+
+Baselines written by lesson-lint 0.1 hold a count per file. They still work, but a count misses a new violation that
+replaces a fixed one, and `scan` says so. `baseline --prune` converts them: an entry becomes the fingerprints of the
+matches in the committed file (HEAD) that the working tree still has. If HEAD has more matches than the count, the
+entry stays a count. A swap committed before the conversion is frozen with the rest.
 
 ## Commands
 
@@ -71,7 +78,7 @@ add <draft.yml> [--baseline] [--source FILE[:LINE]] [--update]
 test [id...]                    run the rules' own examples
 scan [files...] [--changed] [--all] [--json]   exits 1 on error-level violations over the baseline
 export [--format eslint,oxlint] [--check]
-baseline --prune
+baseline --prune                drop fixed matches from the baseline; convert old counts to fingerprints
 list [--json]
 stats [--json]                  per rule: how often the hooks caught it, and how often the agent then fixed it
 candidates [files...] [--all] [--json]
@@ -118,15 +125,16 @@ generated plugin, `.lessons/plugin.mjs`, with one `lessons/<id>` rule per lesson
 The selector has to agree with the rule:
 
 - `try`, `add` and `test` run the rule's examples through the project's ESLint. Each invalid example must give as many
-  reports as ast-grep gives matches, because the baseline counts matches.
+  reports as ast-grep gives matches, because the ESLint baseline counts them.
 - `export --check` compares ESLint, and oxlint when it is installed, with ast-grep on every file of the project.
   On a 576-file Nuxt repo with 4 rules and 288 frozen violations, both engines matched ast-grep on every file. The check took 9 s.
 
 The baseline goes along with the rules:
 
-- **ESLint:** it becomes `eslint-suppressions.json`. Only the `lessons/*` entries are written; the other rules' entries stay.
+- **ESLint:** it becomes `eslint-suppressions.json`, with a count per file, so ESLint alone does not catch a swap
+  of an old violation for a new one; the hooks and `scan` do. Only the `lessons/*` entries are written; the other rules' entries stay.
   ESLint fails when a suppression no longer occurs, so the stop hook and `baseline --prune` rewrite the file whenever
-  they lower a count.
+  they shrink the baseline.
 - **oxlint:** it has no bulk suppressions (1.97), so a file with frozen violations has that rule off in `.lessons/oxlint.json`.
   A new violation of that rule in that file is caught by the hooks and `lesson-lint scan`, but not by oxlint.
 
@@ -169,9 +177,25 @@ not supported yet (the napi build ships only these five grammars).
   tuned on the same set.
 - Claude Code only for the hooks. The CLI, the rules and `scan` work anywhere.
 
+## Development
+
+Plain ESM JavaScript on Node 20+, with no build step. The runtime dependencies are `@ast-grep/napi` and `yaml`.
+
+```sh
+npm ci
+npm test                                   # node --test: unit, e2e (temporary git repos), export
+node bin/lesson-lint.mjs --help            # run the CLI from the checkout
+node scripts/eval-candidates.mjs set.json  # precision/recall of `candidates` on a labelled set
+```
+
+CI runs the tests on Linux, Windows and macOS with Node 20 and 22. Contributor and agent notes are in
+[AGENTS.md](AGENTS.md).
+
 ## Project backlog
 
 The [backlog](docs/backlog.md) tracks known issues, reproduction cases and acceptance criteria.
+[docs/live-runs.md](docs/live-runs.md) records live agent runs, and
+[docs/competitor-research.md](docs/competitor-research.md) compares lesson-lint with similar tools.
 
 ## Related tools
 

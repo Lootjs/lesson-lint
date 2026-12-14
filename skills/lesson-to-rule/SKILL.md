@@ -58,9 +58,9 @@ tests:
 - `.vue` files: rules in TypeScript/JavaScript run on each `<script>` block; Html rules run on the whole file.
 - Prefer `kind` + `has`/`regex` for imports and `pattern` for calls (`console.$M($$$)` with a `constraints` regex on `M`).
   Use `stopBy: end` with `inside`/`has` when you mean "anywhere inside".
-- One match should be one violation: the baseline counts matches per file. To ban names imported from a module,
+- One match should be one violation: the baseline freezes matches one by one. To ban names imported from a module,
   match each `import_specifier` inside the `import_statement`, not the statement, or `ref` added to a frozen
-  `import { computed } from 'vue'` is not counted. Exclude type-only names with `not: {regex: '^type\s'}`.
+  `import { computed } from 'vue'` turns the whole statement, `computed` included, into a new violation. Exclude type-only names with `not: {regex: '^type\s'}`.
 - Valid examples matter more than invalid ones: add the shapes that look close but are fine.
 - ESLint/oxlint export: when `.lessons/config.json` lists `eslint` or `oxlint` (or `try` warns that the rule has no
   selector), add `metadata.selector`: an ESLint selector (ESQuery, https://eslint.org/docs/latest/extend/selectors) on the

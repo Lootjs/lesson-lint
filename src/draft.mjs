@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join, relative, resolve } from 'node:path'
 import YAML from 'yaml'
 import { DIR, loadRules, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
-import { readBaseline, scanRule, writeBaseline } from './scan.mjs'
+import { freeze, readBaseline, scanRule, writeBaseline } from './scan.mjs'
 import { toPosix } from './files.mjs'
 import { checkSelector, formats, loadEslint, notExportable, writeExports } from './export.mjs'
 
@@ -108,10 +108,7 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   writeFileSync(join(testsDir(root), `${rule.id}-test.yml`), YAML.stringify({ id: rule.id, valid: tests.valid ?? [], invalid: tests.invalid ?? [] }, { lineWidth: 0 }))
   const b = readBaseline(root)
   delete b[rule.id]
-  if (baseline && res.project.matches) {
-    b[rule.id] = {}
-    for (const m of scanRule(root, rule)) b[rule.id][m.file] = (b[rule.id][m.file] ?? 0) + 1
-  }
+  if (baseline && res.project.matches) b[rule.id] = freeze(scanRule(root, rule).map(m => ({ ...m, rule: rule.id })))[rule.id] ?? {}
   writeBaseline(root, b)
   if (resolve(path).startsWith(resolve(root, DIR, 'drafts'))) rmSync(path)
   const exported = formats(root).length ? writeExports(root).written : []
@@ -121,13 +118,13 @@ export function addDraft(root, path, { baseline = false, source = null, update =
 }
 
  /**
- * The baseline counts matches per file, so one match should be one violation. A rule on a whole import statement
- * misses `ref` added to an already frozen `import { computed } from 'vue'`.
+ * One match should be one violation. A rule on a whole import statement reports the frozen
+ * `import { computed } from 'vue'` as new once `ref` is added to it, and the fix then takes the old name too.
  */
 export function shapeWarnings(rule) {
   const kinds = [rule?.rule?.kind, ...(rule?.rule?.any ?? []).map(r => r?.kind)]
   if (!kinds.includes('import_statement') || JSON.stringify(rule.rule).includes('import_specifier')) return []
-  return ['The rule matches whole import statements, and the baseline counts matches per file: a name added to an import that is already frozen goes unnoticed. If each imported name is a violation, match `kind: import_specifier` with `inside: {kind: import_statement, stopBy: end, has: {field: source, regex: ...}}`.']
+  return ['The rule matches whole import statements: a name added to a frozen import makes the whole statement a new violation, old names included, and ESLint reports it differently. If each imported name is a violation, match `kind: import_specifier` with `inside: {kind: import_statement, stopBy: end, has: {field: source, regex: ...}}`.']
 }
 
 export const SECTION = '## Lint-enforced lessons'
