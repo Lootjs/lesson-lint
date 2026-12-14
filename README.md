@@ -227,16 +227,6 @@ The [backlog](docs/backlog.md) tracks known issues, reproduction cases and accep
 [docs/live-runs.md](docs/live-runs.md) records live agent runs, and
 [docs/competitor-research.md](docs/competitor-research.md) compares lesson-lint with similar tools.
 
-## Related tools
-
-- [codemyrules](https://www.npmjs.com/package/codemyrules) compiles CLAUDE.md rules into ESLint/ast-grep rules,
-  with verification, a baseline and hooks. It is the closest tool. lesson-lint differs in starting from a
-  live correction, running in process (napi), locking its rules against agent edits, sweeping Bash edits at
-  stop, handling `.vue` scripts, and checking each exported ESLint/oxlint rule against its ast-grep rule.
-- [ast-grep](https://ast-grep.github.io) itself, and its MCP server, for writing rules by hand.
-- Factory's "lint against agent slop" approach and similar ESLint plugin sets: fixed rule sets rather than rules
-  learned from your corrections.
-
 ## License
 
 MIT
