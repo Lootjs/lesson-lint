@@ -55,7 +55,7 @@ or name a line of CLAUDE.md. The skill has the agent:
 | Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop. First it blocks once if a guarded file (below) changed outside lesson-lint commands. A rule that cannot run is reported to you once per session, without a block, and its baseline is kept |
 | PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`. Before a Bash call it snapshots those files, and it asks the user before `lesson-lint add --update` or `add --baseline` |
 | PostToolUse (Bash) | restores a guarded file that the command changed, unless the new content is in HEAD or was written by a lesson-lint command, and tells the agent |
-| UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists |
+| UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists. When the correction shares a code token (`console.log`, `axios`) with one from an earlier session and no saved rule mentions that token, the hint quotes both and asks the agent to offer the skill |
 
 The tests cover `sed -i` on a rule, `git checkout` of an older rule, a deleted rule, a rewritten baseline and
 `sed … ; lesson-lint baseline --prune` in one call: each is restored. Limits: the approval check reads the
@@ -167,7 +167,7 @@ After `add`, the generated files are rewritten. Rules with no selector, and Html
   baseline.json
   sgconfig.yml            points the ast-grep CLI at rules/ and rule-tests/ (not yet tested with the CLI)
   drafts/                 gitignored
-  hook.log                gitignored; what `stats` reads
+  hook.log                gitignored; what `stats` and `audit` read, and the text of noticed corrections (first 300 chars)
   config.json             export formats
   plugin.mjs              generated: ESLint/oxlint plugin, one rule per lesson with a selector
   eslint.config.mjs       generated: entries to spread into eslint.config.*

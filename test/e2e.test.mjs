@@ -614,3 +614,32 @@ test('LL-15: add records the date, and audit reads the baseline history without 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('LL-13: a correction repeated in a later session, in other words or another language, is quoted with the first one', () => {
+  const dir = project({ 'src/a.ts': 'x()\n', '.lessons/rules/.keep': '' })
+  const ask = (session, prompt) => {
+    const r = cli(dir, ['hook', 'user-prompt-submit'], { session_id: session, prompt, cwd: dir })
+    return r.out ? JSON.parse(r.out).hookSpecificOutput.additionalContext : ''
+  }
+  try {
+    assert.doesNotMatch(ask('s1', "don't use console.log here, use the logger"), /earlier session/)
+    // Same session: not a repeat across sessions.
+    assert.doesNotMatch(ask('s1', 'no console.log, I said'), /earlier session/)
+    // An unrelated prompt that shares the identifier is not a correction: no hint at all.
+    assert.equal(ask('s2', 'fix the console.log output in cart.ts'), '')
+    // Another session, another wording and language: quoted with the first one.
+    const hint = ask('s2', 'У нас console.log запрещён')
+    assert.match(hint, /earlier session too \(\d{4}-\d\d-\d\d\): "no console\.log, I said"; now: "У нас console\.log запрещён"/)
+    assert.match(hint, /No saved rule mentions `console\.log`/)
+    // A different correction in a third session does not match.
+    assert.doesNotMatch(ask('s3', 'stop using axios, go through apiClient'), /earlier session/)
+    assert.match(ask('s4', 'Never import axios directly'), /earlier session too.*stop using axios/)
+    // Once a rule mentions it, the repeat is covered.
+    writeFileSync(join(dir, '.lessons/rules/no-console-log.yml'), 'id: no-console-log\nlanguage: TypeScript\nmessage: Use the logger.\nrule:\n  pattern: console.log($$$)\n')
+    const covered = ask('s5', 'Stop leaving console.log calls')
+    assert.match(covered, /lesson-to-rule/)
+    assert.doesNotMatch(covered, /earlier session/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

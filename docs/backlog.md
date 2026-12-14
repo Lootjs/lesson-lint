@@ -111,7 +111,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   When the rule's `files` cover one folder, put the pointer in that folder's `CLAUDE.md` or `AGENTS.md`
   rather than the root doc, so it loads only when an agent works there.
   Test that a draft with a bare message such as “Forbidden” keeps the source bullet.
-- [ ] **LL-13 — Notice a correction that repeats across sessions.** “If the agent makes the same
+- [x] **LL-13 — Notice a correction that repeats across sessions.** “If the agent makes the same
   mistake twice, write a rule” is the [Effect v4 author's](https://dev.to/romanonthego/the-best-agent-prompt-is-a-lint-error-3kim)
   trigger. LL-06 looks at one prompt at a time. When a correction resembles one from an earlier session
   and no saved rule covers it, offer the skill with both quotes as evidence. Record corrections locally

@@ -384,3 +384,13 @@ test('LL-15: auditRules finds quiet, worked-around, stuck and unexplained rules'
   const young = auditRules({ rules, log: log.slice(3), now, days: 90, baselineNow: { stuck: { 'x.ts': ['a'] } }, baselineThen: null })
   assert.ok(young.rules.every(r => !r.findings.some(f => /^(quiet|stuck)/.test(f))))
 })
+
+test('LL-13: correctionKeys', async () => {
+  const { correctionKeys } = await import('../src/hooks.mjs')
+  assert.deepEqual(correctionKeys("don't use console.log here, use the logger"), ['console.log'])
+  assert.deepEqual(correctionKeys('У нас console.log запрещён'), ['console.log'])
+  assert.deepEqual(correctionKeys('не используй axios напрямую'), ['axios'])
+  assert.deepEqual(correctionKeys('use $fetch instead of axios'), ['$fetch', 'axios'])
+  assert.deepEqual(correctionKeys('no `any` in types'), ['any'])
+  assert.deepEqual(correctionKeys('see\n```\nfoo.bar()\n```'), [])
+})

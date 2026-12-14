@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -15,7 +15,8 @@ import { GUARDED, needsApproval, restoreAfterBash, saveSnapshot, untrustedChange
 //                       before Bash: snapshot them, and ask the user before `add --baseline` / `add --update`
 //   stop                before the agent finishes: refuse guarded files changed outside lesson-lint, then lint every
 //                       changed file (catches edits made through Bash), once
-//   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill
+//   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill; when it
+//                       repeats a correction from an earlier session that no rule covers, quote both
 
 const LINTABLE = new Set(Object.values(LANG_EXT).flat())
 
@@ -215,13 +216,67 @@ export function looksLikeCorrection(prompt) {
   return CORRECTION.some(re => re.test(p))
 }
 
+// Words that are never what a correction is about.
+const COMMON = new Set('the this that these those here there with without from into for and but not you your our are was use using used import importing call calling write writing code file files always never instead rather please stop dont more all one new'.split(' '))
+
+/**
+ * What a correction is about: code-looking tokens (`quoted`, dotted or called names, $/@ names, paths, camelCase),
+ * Latin words in a non-Latin sentence, and the word after use/import/call/of. Lower-case, sorted.
+ * @param {string} prompt
+ * @returns {string[]}
+ */
+export function correctionKeys(prompt) {
+  const p = String(prompt ?? '').replace(/```[\s\S]*?(```|$)/g, ' ').slice(0, 1500)
+  const keys = new Set()
+  const add = t => {
+    const k = t.toLowerCase().replace(/^[`'"(]+|[`'".,;:!?)]+$/g, '').replace(/\(\)$/, '')
+    if (k.length >= 2 && !COMMON.has(k) && /[a-z$@]/.test(k)) keys.add(k)
+  }
+  for (const m of p.matchAll(/`([^`\n]+)`/g)) add(m[1])
+  for (const m of p.matchAll(/[\w$@/-]*[.$@/][\w$@/.-]*\w(\(\))?|\b[a-z]+[A-Z]\w*/g)) if (!/^\d|^\.\.?\/?$/.test(m[0])) add(m[0])
+  if (/\p{Script=Cyrillic}/u.test(p)) for (const m of p.matchAll(/(?<![\w.$@/-])[A-Za-z][\w-]{2,}(?![\w.$@/-])/g)) add(m[0])
+  for (const m of p.matchAll(/\b(?:use|using|import|importing|call|calling|of|from)\s+([A-Za-z_$][\w$.-]*)/gi)) add(m[1])
+  return [...keys].sort()
+}
+
+/** Corrections noticed in other sessions (from .lessons/hook.log) that share a key with `keys`, newest first. */
+function earlierCorrections(root, session, keys) {
+  let text = ''
+  try { text = readFileSync(join(root, '.lessons', 'hook.log'), 'utf8') } catch { return [] }
+  const out = []
+  for (const line of text.split('\n')) {
+    let e
+    try { e = JSON.parse(line) } catch { continue }
+    if (e.hook !== 'user-prompt-submit' || !e.correction || !e.text || String(e.session) === String(session)) continue
+    const shared = (e.keys ?? []).filter(k => keys.includes(k))
+    if (shared.length) out.push({ at: e.at, text: e.text, shared })
+  }
+  return out.reverse()
+}
+
+/** Keys that no saved rule mentions (its id, message, lesson or pattern), read as plain text: no YAML parser here. */
+function uncovered(root, keys) {
+  const dir = join(root, '.lessons', 'rules')
+  let rules = ''
+  try { rules = readdirSync(dir).filter(f => /\.ya?ml$/.test(f)).map(f => readFileSync(join(dir, f), 'utf8')).join('\n').toLowerCase() } catch { /* no rules yet */ }
+  return keys.filter(k => !rules.includes(k))
+}
+
+const HINT = 'lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.'
+
 export function userPromptSubmit(input) {
-  if (!looksLikeCorrection(input.prompt) || !existsSync(join(projectRoot(input), '.lessons'))) return ok()
-  return { log: { root: projectRoot(input), session: input.session_id, correction: true }, ...json({
-    hookSpecificOutput: {
-      hookEventName: 'UserPromptSubmit',
-      additionalContext: 'lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.',
-    },
+  const root = projectRoot(input)
+  if (!looksLikeCorrection(input.prompt) || !existsSync(join(root, '.lessons'))) return ok()
+  const keys = correctionKeys(input.prompt)
+  const quote = s => JSON.stringify(String(s).replace(/\s+/g, ' ').trim().slice(0, 200))
+  // The same mistake corrected in an earlier session, and no rule covers it yet: the strongest case for a rule.
+  const fresh = uncovered(root, keys)
+  const before = fresh.length ? earlierCorrections(root, input.session_id, fresh) : []
+  const repeat = before.length
+    ? ` The user corrected this in an earlier session too (${String(before[0].at ?? '').slice(0, 10)}): ${quote(before[0].text)}; now: ${quote(input.prompt)}. No saved rule mentions ${before[0].shared.map(k => `\`${k}\``).join(', ')}. Offer the lesson-to-rule skill with both quotes as evidence.`
+    : ''
+  return { log: { root, session: input.session_id, correction: true, text: String(input.prompt).slice(0, 300), keys, ...(before.length ? { repeat: true } : {}) }, ...json({
+    hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: HINT + repeat },
   }) }
 }
 
