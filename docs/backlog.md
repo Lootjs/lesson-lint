@@ -78,7 +78,7 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   misses “Используй logger.info вместо console.log”, “У нас console.log запрещён” and “no console.log”.
   Add positive and negative fixtures, including questions and pasted code. Measure missed corrections
   and unwanted prompts on held-out examples. A hint should offer the skill without silently saving a rule.
-- [ ] **LL-07 — Compare repeat mistakes across sessions.** Run the same tasks with prose alone,
+- [ ] **LL-07 — Compare repeat mistakes across sessions.** *Declined on 2026-12-14; kept for reference.* Run the same tasks with prose alone,
   lesson-lint and [codemyrules](https://github.com/clirimajeti/codemyrules). Include a live correction,
   a buried skill instruction, a legacy violation and a lesson that should stay text. Start a fresh
   session for each follow-up task. Publish fixtures, versions, prompts, run counts and results.
