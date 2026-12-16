@@ -1,6 +1,6 @@
 {
   "name": "lesson-lint",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Turn coding corrections into ast-grep lint rules that are checked after every edit, with a baseline for existing code.",
   "license": "MIT",
   "keywords": ["lint", "ast-grep", "claude-md", "agents-md", "hooks"]
