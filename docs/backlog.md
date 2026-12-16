@@ -68,6 +68,13 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   - Test a `sed` edit, a `git checkout` of an older rule, a deleted rule file and an agent-run
     `--baseline`. Keep the README claim only for what the tests cover.
 
+- [x] **LL-16 — Check files the agent committed before it stopped.**
+  Add `console.log('x')` through Bash and commit it in the same turn. The Stop hook stays silent because the
+  working tree is clean, while `scan` reports the call and exits 1. Without `scan` in CI nobody notices.
+  - Record the commit a turn starts from, and at Stop also lint the files in commits made since then.
+  - Test a commit before Stop, an amended commit, the first commit of a repository, a violation left unfixed
+    until the next turn, and a fast-forward to someone else's older commit, which must not be reported.
+
 ## P1 — Capture lessons and measure the result
 
 - [x] **LL-05 — Discover lessons in project skills.** Extend [candidate discovery](../src/candidates.mjs)
@@ -78,6 +85,11 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
   misses “Используй logger.info вместо console.log”, “У нас console.log запрещён” and “no console.log”.
   Add positive and negative fixtures, including questions and pasted code. Measure missed corrections
   and unwanted prompts on held-out examples. A hint should offer the skill without silently saving a rule.
+- [x] **LL-17 — Discover lessons outside the root instruction file.** With one ban in each of `CLAUDE.md`, a file it
+  imports with `@docs/imported.md`, a file it links to, `.claude/rules/code.md` and `packages/ui/CLAUDE.md`,
+  `candidates` finds only the first. LL-05 covered skills, not linked indexes or nested files.
+  - Read all five by default, and show which file led to a linked one. Follow only local links inside the project,
+    read each file once, stop at cycles, and skip links in code and in `node_modules`. Keep line references.
 - [ ] **LL-07 — Compare repeat mistakes across sessions.** *Declined on 2026-12-14; kept for reference.* Run the same tasks with prose alone,
   lesson-lint and [codemyrules](https://github.com/clirimajeti/codemyrules). Include a live correction,
   a buried skill instruction, a legacy violation and a lesson that should stay text. Start a fresh
@@ -133,7 +145,102 @@ The [competitor review](competitor-research.md) covers upstream decisions and a 
 
 ## P2 — Extend coverage based on observed gaps
 
-- [ ] **LL-08 — Evaluate additional languages and agent integrations.** *Declined on 2026-12-14; kept for reference.* Prioritize missed use cases
+- [ ] **LL-08 — Evaluate additional languages and agent integrations.** *Declined on 2026-12-14; kept for reference. The agent half was
+  reopened on 2026-12-17 as LL-18; languages stay declined.* Prioritize missed use cases
   from LL-07. For each proposed language, demonstrate draft tests, scanning and diagnostics on a real
   project. For each new agent, demonstrate feedback after an edit and a final check after a shell edit.
   Document dependencies and installation steps.
+
+- [x] **LL-18 — Support agents other than Claude Code without a hand-written bridge.**
+  A game project (steppe-fox, lesson-lint 0.1.0) runs Antigravity next to Claude Code. `init` set up only `.claude/`, so
+  the project's agent wrote a 230-line `lesson-lint-bridge.mjs`, `.agents/hooks.json`, a copy of the skill in
+  `.agents/skills/` and its own tests for all of it. What the bridge had to work around:
+  - **Input.** Hooks accept only Claude Code's JSON. The bridge maps `toolCall.name` (`edit_file`, `write_file`,
+    `run_command`) to `Edit`, `Write` and `Bash`, `args.Path` and `args.CommandLine` to `file_path` and `command`,
+    `conversationId` to `session_id` and `lastUserInput` to `prompt`.
+  - **Output.** `block` becomes `overwriteResult` after a tool and `decision: continue` at stop; a prompt hint becomes
+    `injectSteps`. The bridge has no place for `systemMessage`, so a rule that cannot run (LL-04) is never reported there.
+  - **Project root.** It sets `CLAUDE_PROJECT_DIR` itself, because Antigravity runs hooks from `.agents/`.
+  - **Internals.** It imports `src/hooks.mjs`, `src/stats.mjs` and `src/guard.mjs` from `node_modules` and repeats the
+    logging and `recordTrusted` steps of `bin/lesson-lint.mjs`. Any refactoring here can break it. Every error
+    turns into `allow`, so a broken bridge looks like a clean check.
+
+  Acceptance criteria:
+  - `init --agent antigravity` writes the hooks and the skill where that agent reads them and keeps the other hooks in the
+    file. The same `hook` command serves it, with input and output translated by an adapter in lesson-lint. Claude Code
+    stays the default and its output does not change.
+  - steppe-fox works with `lesson-lint-bridge.mjs` deleted, and its bridge tests pass against the new command.
+  - Tests use payloads recorded from a real Antigravity session: an edit, a shell edit, a guarded file, a correction,
+    a stop with a violation and a second stop. A failing adapter says so on stderr.
+  - An adapter lists what its agent cannot do. codemyrules' [Codex adapter](https://github.com/clirimajeti/codemyrules/pull/21)
+    leaves out the approval guard because that hook cannot ask, and here `add --baseline` needs an approval.
+  - README names the supported agents, and the hook list in AGENTS.md ("exists twice") covers the new file.
+  - Antigravity and Codex, each with a live run in `docs/live-runs.md`. The other agents are LL-19 to LL-23.
+
+  *Done 2026-12-17 in [src/agents.mjs](../src/agents.mjs). steppe-fox was checked in a scratch copy; the project itself
+  still has its bridge. Two of its assertions change: the approval is `force_ask`, because `ask` gives way to
+  "always allow" rules, and the hook command has more than one argument.*
+
+### More agents
+
+LL-19 to LL-23 share these acceptance criteria. The starting points come from a search on 2026-12-17, not from reading
+the pages in full, so read the current documentation first.
+
+- Record payloads from a real session before writing the adapter: an edit, a shell edit, a guarded file, a correction,
+  a stop with a violation and a second stop. Tests use them.
+- `init --agent <name>` and `hook <event> --agent <name>` work as for Antigravity and Codex, other hooks in the file stay,
+  and what the agent cannot do is listed in `src/agents.mjs` and README.
+- Check that the approval before `add --baseline` holds when the user has an "always allow" rule (LL-18 found that it did
+  not in Antigravity), and that a failing adapter is visible.
+- A live run in `docs/live-runs.md`.
+
+- [ ] **LL-19 — Cursor.** Project hooks are in `.cursor/hooks.json` ([docs](https://cursor.com/docs/hooks)). Cursor can also
+  load Claude Code hooks ([third-party hooks](https://cursor.com/docs/reference/third-party-hooks)): first check whether the
+  hooks `init` already writes work there, and that a project with both files does not run each check twice. A forum report says the
+  `stop` hook's `followup_message` is [lost on Windows](https://forum.cursor.com/t/stop-hook-followup-message-not-captured-on-windows-execution-log-shows-despite-valid-json-on-stdout/155078).
+- [ ] **LL-20 — Gemini CLI.** Hooks are in `settings.json`: `BeforeTool`, `AfterTool`, `AfterAgent`
+  ([reference](https://geminicli.com/docs/hooks/reference/)). Find out whether a hook can ask for approval; if not, refuse as
+  for Codex.
+- [ ] **LL-21 — GitHub Copilot CLI.** Hooks are in `.github/hooks/*.json`: `preToolUse` takes allow, deny or ask, and
+  `agentStop` can continue the agent ([reference](https://docs.github.com/en/copilot/reference/hooks-reference)). The cloud
+  agent runs only some of the events; say which checks are missing there.
+- [ ] **LL-22 — opencode.** It has no hook commands, only JavaScript plugins in `.opencode/plugins/`
+  ([docs](https://opencode.ai/docs/plugins/)). `init` would write a small plugin that runs `lesson-lint hook`, with
+  `tool.execute.before` and `tool.execute.after`. Find out whether a plugin can continue the agent after `session.idle`;
+  without that there is no final check.
+- [ ] **LL-23 — pi.** Extensions are TypeScript files in `.pi/extensions/` ([docs](https://pi.dev/docs/latest/extensions)):
+  `tool_call` can block and `tool_result` can change the result. `agent_end` is not the final stop, and event names
+  differ between versions, so pin the supported version. Could share the generated wrapper with LL-22.
+
+### Team standards in CI
+
+- [x] **LL-24 — Report rules weakened in the same pull request.** Hooks stop an agent from
+  loosening a rule, but a person, or an agent without the hooks, can do it in the pull request that breaks the rule, and
+  CI stays green. Reproduced with one `severity: error` rule that bans importing `pg` in `src/http/**` and one file that
+  does it. `scan` exits 1; after any one of these changes it exits 0:
+  - the rule's severity becomes `warning` (the match is still printed) or `off`;
+  - the rule file is deleted;
+  - `src/http` is renamed, so the rule's `files` match nothing;
+  - the match is added to `baseline.json`.
+
+  Proposal: `scan --against <ref>` (for example `origin/main`) compares the rules and the baseline with that ref. The
+  rules on the target branch are the list of required ones, so no separate list is needed. The idea comes from the
+  [team standards research](2026-12-16-agent-team-standards-enforcement.md), which proposes such a list.
+
+  Acceptance criteria:
+  - It reports each error-level rule of the ref that is now missing, broken, lowered or `off`, whose text changed, or that
+    matches no file although it did at the ref, and each baseline entry that grew. Each case above has a test.
+  - A new rule with its own frozen matches, a baseline that shrank and an unchanged project pass. `scan` without
+    `--against` behaves as before.
+  - A ref that cannot be read (a shallow CI clone) is an error that says how to fetch it, not a pass.
+  - An intended rule change can be merged: decide how, for example a separate CI check that a code owner may override.
+  - `--json` lists the findings. The help text, README and the skill cover the flag.
+  - README gets a short section for teams: make the check required, and give `.lessons/` and the CI workflow file code
+    owners, since a pull request can otherwise switch the check off.
+
+  Out of scope: imports through an intermediate module (dependency-cruiser covers the import graph) and managing
+  exceptions across repositories.
+
+  *Done 2026-12-17 in [src/against.mjs](../src/against.mjs). An intended change goes through a separate required check in a
+  ruleset of its own, which the rule owners may bypass (README, Teams). That setup comes from GitHub's documentation and was
+  not tried on a real repository.*

@@ -99,16 +99,22 @@ export function loadRules(root) {
   const tests = loadTests(root)
   const out = []
   for (const f of readdirSync(dir).filter(f => /\.ya?ml$/.test(f)).sort()) {
-    const file = join(DIR, 'rules', f).replace(/\\/g, '/')
-    let docs
-    try { docs = YAML.parseAllDocuments(readFileSync(join(dir, f), 'utf8')).map(d => d.toJS()) }
-    catch (e) { out.push({ id: f, file, errors: [firstLine(e.message)] }); continue }
-    for (const r of docs.filter(Boolean)) {
-      const errors = validateRule(r)
-      out.push({ ...r, severity: r.severity ?? 'error', file, errors, tests: tests.get(r.id) ?? null })
-    }
+    for (const r of parseRules(`${DIR}/rules/${f}`, readFileSync(join(dir, f), 'utf8'))) out.push({ ...r, tests: tests.get(r.id) ?? null })
   }
   return out
+}
+
+/**
+ * The rules in the text of one rule file, without their tests. A broken one comes back with `errors`.
+ * @param {string} file its path, POSIX and relative to the project root
+ * @param {string} text
+ * @returns {object[]}
+ */
+export function parseRules(file, text) {
+  let docs
+  try { docs = YAML.parseAllDocuments(text).map(d => d.toJS()) }
+  catch (e) { return [{ id: file.split('/').pop(), file, errors: [firstLine(e.message)] }] }
+  return docs.filter(Boolean).map(r => ({ ...r, severity: r.severity ?? 'error', file, errors: validateRule(r) }))
 }
 
 function loadTests(root) {

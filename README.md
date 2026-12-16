@@ -7,7 +7,7 @@ into CLAUDE.md or AGENTS.md as text, and a few sessions later the agent does it 
 correction that is really about code shape into an [ast-grep](https://ast-grep.github.io) rule with tests. It
 checks the rule on your repo, freezes the existing violations, and lints every file the agent edits from then on.
 
-It is a CLI, a Claude Code skill (`lesson-to-rule`) and four Claude Code hooks. ast-grep runs in process through
+It is a CLI, a skill (`lesson-to-rule`) and four hooks, for Claude Code, Antigravity and Codex. ast-grep runs in process through
 `@ast-grep/napi`: you don't need the ast-grep CLI, jq or Python. The package is
 [lesson-lint on npm](https://www.npmjs.com/package/lesson-lint) and needs Node 20 or later.
 
@@ -16,8 +16,10 @@ It is a CLI, a Claude Code skill (`lesson-to-rule`) and four Claude Code hooks. 
 ```sh
 npm i -D lesson-lint
 npx lesson-lint init          # .lessons/, the skill, hooks in .claude/settings.json
-npx lesson-lint candidates    # which lines of CLAUDE.md / AGENTS.md / skills look checkable by syntax
+npx lesson-lint candidates    # which lines of CLAUDE.md / AGENTS.md, .claude/rules and skills look checkable by syntax
 ```
+
+For Antigravity or Codex, pass `--agent` to `init`: see [Other agents](#other-agents).
 
 Or as a Claude Code plugin, which brings the skill (`lesson-lint:lesson-to-rule`) and the hooks, so nothing is
 written to `.claude/`. Install it from this repository's directory with `/plugin`, or try it for one session with
@@ -55,10 +57,10 @@ or name a line of CLAUDE.md. The skill has the agent:
 | hook | does |
 |---|---|
 | PostToolUse (Edit/Write/MultiEdit) | lints the edited file; new violations go back to the agent as `decision: block` with the rule's message |
-| Stop | lints files changed in the working tree, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop. First it blocks once if a guarded file (below) changed outside lesson-lint commands. A rule that cannot run is reported to you once per session, without a block, and its baseline is kept |
+| Stop | lints files changed in the working tree or in a commit made this turn, which catches edits made through Bash (`sed -i`, scripts); it runs once per stop. First it blocks once if a guarded file (below) changed outside lesson-lint commands. A rule that cannot run is reported to you once per session, without a block, and its baseline is kept |
 | PreToolUse | refuses agent edits of `.lessons/rules/`, `.lessons/rule-tests/`, `baseline.json` and the ESLint/oxlint files generated from them. Rules change through a draft and `add --update`. Before a Bash call it snapshots those files, and it asks the user before `lesson-lint add --update` or `add --baseline` |
 | PostToolUse (Bash) | restores a guarded file that the command changed, unless the new content is in HEAD or was written by a lesson-lint command, and tells the agent |
-| UserPromptSubmit | when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists. When the correction shares a code token (`console.log`, `axios`) with one from an earlier session and no saved rule mentions that token, the hint quotes both and asks the agent to offer the skill |
+| UserPromptSubmit | records the commit the turn starts from, for the Stop hook; when a prompt looks like a code correction (EN/RU), it adds a one-line hint that the skill exists. When the correction shares a code token (`console.log`, `axios`) with one from an earlier session and no saved rule mentions that token, the hint quotes both and asks the agent to offer the skill |
 
 The tests cover `sed -i` on a rule, `git checkout` of an older rule, a deleted rule, a rewritten baseline and
 `sed … ; lesson-lint baseline --prune` in one call: each is restored. Limits: the approval check reads the
@@ -91,11 +93,13 @@ entry stays a count. A swap committed before the conversion is frozen with the r
 ## Commands
 
 ```
-init [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
+init [--agent claude,antigravity,codex] [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
 try <draft.yml>                 check a draft: schema, its examples, every match in the project and its review mark (JSON)
 add <draft.yml> [--baseline] [--source FILE[:LINE]] [--update]
 test [id...]                    run the rules' own examples
-scan [files...] [--changed] [--all] [--json]   exits 1 on error-level violations over the baseline, or on a rule that cannot run
+scan [files...] [--changed] [--all] [--against REF] [--json]
+                                exits 1 on error-level violations over the baseline, or on a rule that cannot run;
+                                --against: also when a rule or the baseline is weaker than at REF (see Teams)
 export [--format eslint,oxlint] [--check]
 baseline --prune                drop fixed matches from the baseline; convert old counts to fingerprints
 list [--json]
@@ -103,10 +107,36 @@ stats [--json]                  per rule: how often the hooks caught it, and how
 examples <commit> [--json]      removed lines of a fix as invalid examples, added lines as valid, and the commit to cite
 audit [--days N] [--json]       quiet, worked-around and stuck rules, and rules with no reason; changes nothing
 candidates [files...] [--all] [--json]
-hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>
+hook <post-tool-use|pre-tool-use|stop|user-prompt-submit> [--agent antigravity|codex]
 ```
 
-## Outside Claude Code
+## Other agents
+
+```sh
+npx lesson-lint init --agent antigravity          # or codex, or claude,antigravity,codex
+```
+
+| agent | hooks | skill | before they run |
+|---|---|---|---|
+| Claude Code (default) | `.claude/settings.json` | `.claude/skills/` | |
+| Antigravity | `.agents/hooks.json` | `.agents/skills/` | trust the workspace |
+| Codex | `.codex/hooks.json` | `.agents/skills/` | trust the project, then approve the hooks in `/hooks`, again after each change |
+
+`init` keeps the other hooks in the file. If the file already runs lesson-lint through a script of your own, `init`
+names that command so you can remove it. The checks are the ones in the table above; these parts differ:
+
+- **Antigravity:** the approval before `add --baseline` and `add --update` is always asked, even when an "always allow"
+  rule matches the command. There is no message that only the user sees, so for a rule that cannot run the agent is
+  continued once per session and asked to tell you. When another hook refuses a call or continues the agent first, Antigravity
+  skips the hooks after it. If that happens at stop, our check waits for the next turn's stop, which still sees
+  uncommitted changes.
+- **Codex:** hooks cannot ask for approval, so `add --baseline` and `add --update` are refused, and the agent asks you to
+  run the command in your own terminal.
+
+Tested with Antigravity CLI 1.5.32 and codex-cli 0.178.0 on Windows; the runs are in [docs/live-runs.md](docs/live-runs.md).
+An adapter that cannot read its input exits with an error on stderr and does not block the agent.
+
+## Without hooks
 
 Edits from other agents, or from people, skip the hooks, so run the same rules in CI or pre-commit:
 
@@ -119,6 +149,46 @@ Edits from other agents, or from people, skip the hooks, so run the same rules i
 # pre-commit: files changed in the working tree
 npx lesson-lint scan --changed
 ```
+
+### Teams: rules weakened in the same pull request
+
+A pull request that breaks a rule can also lower it to `warning`, delete it, rename the directory it checks or add the
+violation to the baseline, and `scan` passes. `scan --against <ref>` takes the rules of the target branch as the required
+ones. It also exits 1 when an error-level rule of that branch is missing, broken, lowered, changed or no longer matches
+any file, and when the baseline freezes more matches of a rule that branch has. New rules may freeze their own matches.
+A ref that cannot be read is an error (exit 2) that prints the `git fetch` to run.
+
+```yaml
+on: pull_request
+jobs:
+  lessons:                # violations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+      - run: npm ci
+      - run: npx lesson-lint scan
+  lessons-not-weakened:   # rules and baseline, compared with the target branch
+    runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+      - run: npm ci
+      - run: git fetch --depth=1 origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+      - run: npx lesson-lint scan --against "origin/$BASE"
+```
+
+- Make both checks required. Any change to a rule fails the second one, also an intended one such as a better message or a
+  wider scope. So put `lessons-not-weakened` in a [ruleset](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
+  of its own and add the team that owns the rules to its bypass list, "For pull requests only". That team can then merge
+  an intended change while `lessons` still has to pass.
+- Give `.lessons/`, `.github/` (the workflow and `CODEOWNERS`) and `package.json` code owners, and require their review.
+  A pull request runs its own copy of the workflow and of `npx lesson-lint`, so it can otherwise switch the check off.
+- The comparison is with the tip of the branch. GitHub checks out the pull request merged into it; locally, merge the
+  target branch first, or a rule added there since is reported as missing.
+- A rule counts as still checking something while it matches one file, so moving only some of the files is not reported.
 
 ## ESLint and oxlint
 
@@ -201,10 +271,30 @@ not supported yet (the napi build ships only these five grammars).
 - `candidates` is a heuristic: it scores each directive by code tokens, ban/require words and words about agent
   behaviour. On 127 directives from 8 real instruction files it reached precision 0.84 and recall 0.96, but it was
   tuned on the same set.
+- By default `candidates` reads `CLAUDE.md`, `AGENTS.md` and similar files at the root and in directories,
+  `.claude/rules`, project skills, and the local Markdown files these import (`@path`) or link to. `(from FILE)` in the
+  output names the file that led there. A rule in a file that nothing points to needs an explicit path.
+- The Stop hook tells the agent's commits from pulled ones by date: a commit older than the turn is skipped, and so are
+  merge commits. `scan` in CI covers both.
 - The UserPromptSubmit hint is a set of EN/RU patterns. It ignores questions, fenced code and pasted logs.
   On 30 prompts written after the patterns were tuned it missed 6 of 15 corrections and gave no hint on the
   other 15. It only mentions the skill; nothing is saved without the user.
-- Claude Code only for the hooks. The CLI, the rules and `scan` work anywhere.
+- The hooks support Claude Code, Antigravity and Codex. The CLI, the rules and `scan` work anywhere.
+
+## Lessons about commands and paths
+
+lesson-lint checks code, not shell commands. In our set of 127 directives from 8 instruction files, 7 (5.5%)
+restricted a command, a tool or edits to a path. For those, use a tool that already exists:
+
+- **A flat ban:** [`permissions.deny`](https://code.claude.com/docs/en/permissions) in `.claude/settings.json`:
+  `{ "permissions": { "deny": ["Bash(git push *)", "Bash(git reset --hard *)"] } }`
+- **A warning or a pattern:** [hookify](https://claude.com/plugins/hookify), regex rules for commands and edits.
+  A regex can also match a mention of the command, for example inside `grep`.
+- **Destructive commands:** [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard)
+  has git and filesystem packs on by default. `system.processes` (`pkill`, `killall`) is opt-in.
+
+Keep the line in CLAUDE.md: it tells the agent why. These rules catch forgetting, not bypassing: `git -C . push`
+or a script gets past `Bash(git push *)`. For a real boundary, use a sandbox and backups.
 
 ## Development
 

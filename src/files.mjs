@@ -29,24 +29,30 @@ export function extOf(path) {
   return m ? m[0].toLowerCase() : ''
 }
 
-/** Source files of the project, POSIX paths relative to `root`. Uses git (tracked + untracked, not ignored) when it can. */
-export function listFiles(root) {
+/**
+ * Files of the project that `wanted(path)` accepts (default: the ones rules can read), as POSIX paths relative to `root`.
+ * Uses git (tracked + untracked, not ignored) when it can.
+ */
+export function listFiles(root, wanted = f => ALL_EXT.has(extOf(f))) {
   try {
     const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
-    return out.split('\0').filter(f => f && ALL_EXT.has(extOf(f)) && !f.split('/').some(d => SKIP_DIRS.has(d)))
+    return out.split('\0').filter(f => f && wanted(f) && !inSkippedDir(f))
   } catch {
-    return walk(root, root)
+    return walk(root, root, wanted)
   }
 }
 
-function walk(root, dir, out = []) {
+/** Whether a path goes through a directory of dependencies or build output. */
+export const inSkippedDir = path => path.split('/').some(d => SKIP_DIRS.has(d))
+
+function walk(root, dir, wanted, out = []) {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name) || name.startsWith('.') && name !== '.lessons') continue
     const full = join(dir, name)
     const st = lstatSync(full, { throwIfNoEntry: false }) // lstat: symlinked directories are not followed
     if (!st) continue
-    if (st.isDirectory()) walk(root, full, out)
-    else if (ALL_EXT.has(extOf(name))) out.push(toPosix(relative(root, full)))
+    if (st.isDirectory()) walk(root, full, wanted, out)
+    else if (wanted(toPosix(relative(root, full)))) out.push(toPosix(relative(root, full)))
   }
   return out
 }

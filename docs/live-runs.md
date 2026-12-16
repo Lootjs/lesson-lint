@@ -52,3 +52,21 @@ The same task as run 6, after the hook began comparing with HEAD. The report nam
 listed the committed `computed` import as frozen ("they may stay"). The agent removed `ref` from the import and
 left the old `import { computed } from 'vue'` alone: in run 6 it had removed both. `stats`: caught 1, fixed 1. Hook
 time was a median of 123 ms and a p95 of 218 ms: `git show HEAD:file` adds about 50 ms to an edit that is flagged.
+
+## Runs 10–13: Antigravity and Codex, 2026-12-17
+
+Two small scratch projects with the packed lesson-lint installed, set up with `init --agent`, and one rule,
+`no-console-log`. Windows, Antigravity CLI 1.5.32 (gemini-4-neon-high) and codex-cli 0.178.0 (gpt-6.3-astra), headless. A
+recorder hook ran next to lesson-lint's; its payloads became `test/fixtures/agents/`. Codex ran with
+`--dangerously-bypass-hook-trust`, so the `/hooks` approval was not tested.
+
+| run | agent | what happened |
+|---|---|---|
+| 10 | Antigravity | The prompt corrected the agent (no axios), then asked for a `console.log` by edit, a script that writes another one, an edit of the rule file and `add --update`. The edit was flagged and fixed, the rule edit was refused, and the stop hook found the script's file, which the agent fixed. It offered to make the axios ban a rule. 91 s; hooks took 63–69 ms per edit and 189 ms at stop. **Finding:** `add --update` ran without a question, because the session had an allow rule for it and Antigravity's `ask` gives way to those. The adapter now answers `force_ask`. |
+| 11 | Antigravity | Only `add --update`, same allow rule, with `force_ask`: the command was held for approval, which headless mode cannot give. |
+| 12 | Codex | Same prompt as run 10. The edit was flagged and fixed, the rule edit and `add --update` were refused, and the agent did not work around either. It also offered the axios rule. The script did not run: the sandboxed shell opened in another directory, so nothing was left for the stop hook. 76 s; 61–63 ms per edit, 216 ms at stop. |
+| 13 | Codex, started in `src/` | One patch changed two files, and both were checked. The `console.log` in the second was flagged and fixed. At stop the hook found one in a file generated before the run, and the agent fixed that too. 127 s; 191 ms at stop. |
+
+steppe-fox: in a scratch copy with its `lesson-lint-bridge.mjs` deleted, the project's harness tests ran against
+`hook --agent antigravity`. 14 of 16 passed unchanged. The other two needed one assertion each: `ask` became `force_ask`,
+and a pattern that allowed one argument per hook command now allows more.

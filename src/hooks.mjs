@@ -5,8 +5,10 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extOf, LANG_EXT, toPosix } from './files.mjs'
 import { GUARDED, needsApproval, restoreAfterBash, saveSnapshot, untrustedChanges } from './guard.mjs'
+import { committedFiles, markTurn, readTurn, startTurn } from './turn.mjs'
 
-// Claude Code hooks. Each reads the hook JSON from stdin and returns { stdout, code }.
+// Claude Code hooks. Each reads the hook JSON from stdin and returns { stdout, code }. Other agents reach them through
+// agents.mjs, which translates both ways.
 // napi is loaded lazily so a hook on a file we cannot lint costs only Node's startup.
 //
 //   post-tool-use       after Edit/Write: lint the edited file, feed violations over the baseline back to the agent;
@@ -14,8 +16,8 @@ import { GUARDED, needsApproval, restoreAfterBash, saveSnapshot, untrustedChange
 //   pre-tool-use        before Edit/Write: refuse direct edits of guarded files (rules, tests, baseline, exports);
 //                       before Bash: snapshot them, and ask the user before `add --baseline` / `add --update`
 //   stop                before the agent finishes: refuse guarded files changed outside lesson-lint, then lint every
-//                       changed file (catches edits made through Bash), once
-//   user-prompt-submit  when the user's message reads like a code correction, remind the agent of the skill; when it
+//                       file changed in the working tree or committed this turn (catches edits made through Bash), once
+//   user-prompt-submit  record where the turn starts (turn.mjs); when the user's message reads like a code correction, remind the agent of the skill; when it
 //                       repeats a correction from an earlier session that no rule covers, quote both
 
 const LINTABLE = new Set(Object.values(LANG_EXT).flat())
@@ -38,8 +40,9 @@ async function engine(root, name) {
 // Projects that never ran `lesson-lint init` are left alone: no napi load, no output.
 const hasRules = root => existsSync(join(root, '.lessons', 'rules'))
 
+/** `input.root` comes from an adapter (agents.mjs): other agents do not set CLAUDE_PROJECT_DIR. */
 export function projectRoot(input) {
-  return process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
+  return input.root || process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
 }
 
 export function relPath(root, file) {
@@ -98,12 +101,17 @@ export async function stop(input) {
   // once per session and without a block; its baseline stays, since scan() leaves it out of `active`.
   const broken = brokenNote(root, input.session_id, rules)
   const { changedFiles, compareBaseline, markOld, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
-  const files = changedFiles(root)
+  const turn = readTurn(root, input.session_id)
+  const committed = new Set(committedFiles(root, turn).filter(f => LINTABLE.has(extOf(f))))
+  const files = [...new Set([...changedFiles(root), ...committed])]
+  if (!files.length) markTurn(root, input.session_id, true)
   if (!files.length) return broken ? { ...json({ systemMessage: broken }), log: { root, session: input.session_id, broken: true } } : ok()
   const { violations, files: scanned, active } = scan(root, { files, rules })
   const baseline = readBaseline(root)
   const { fresh, frozen, stale } = compareBaseline(violations, baseline, scanned, active)
-  markOld(root, rules, fresh)
+  // In a file committed this turn, HEAD already has the new match: the turn's first commit tells what is old.
+  markOld(root, rules, fresh, file => committed.has(file) && turn.head || 'HEAD')
+  if (!fresh.length) markTurn(root, input.session_id, true)
   // Ratchet: an old violation fixed in a changed file leaves the baseline, so it cannot come back unnoticed.
   for (const s of stale) baseline[s.rule][s.file] = s.keep
   if (stale.length) {
@@ -114,7 +122,7 @@ export async function stop(input) {
   }
   const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh.filter(v => !v.old)), lowered: stale.length, ...(broken ? { broken: true } : {}) }
   if (!fresh.length) return { ...(broken ? json({ systemMessage: broken }) : ok()), log }
-  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree, possibly through Bash.)' + (broken ? `\n${broken} Tell the user.` : '') }), log }
+  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree or in a commit made this turn, possibly through Bash.)' + (broken ? `\n${broken} Tell the user.` : '') }), log }
 }
 
 /**
@@ -266,6 +274,7 @@ const HINT = 'lesson-lint: this message may correct how code is written in this 
 
 export function userPromptSubmit(input) {
   const root = projectRoot(input)
+  if (hasRules(root)) startTurn(root, input.session_id)
   if (!looksLikeCorrection(input.prompt) || !existsSync(join(root, '.lessons'))) return ok()
   const keys = correctionKeys(input.prompt)
   const quote = s => JSON.stringify(String(s).replace(/\s+/g, ' ').trim().slice(0, 200))

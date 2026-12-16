@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { fingerprint } from '../src/scan.mjs'
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'lesson-lint.mjs')
@@ -220,6 +220,74 @@ test('LL-01: a new violation is caught when an old one is fixed in the same chan
     stats = cli(dir, ['stats', '--json']).json().rules.find(r => r.rule === 'no-console-log')
     assert.deepEqual([stats.caught, stats.fixed, stats.open], [1, 1, 0])
     assert.equal(cli(dir, ['scan']).code, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-16: stop reports a violation that was committed during the turn, and not one that came from elsewhere', () => {
+  const dir = project({ 'src/log.ts': "console.log('old')\n", 'src/a.ts': 'export const a = 1\n' })
+  const prompt = (text = 'add a feature') => cli(dir, ['hook', 'user-prompt-submit'], { cwd: dir, session_id: 's16', prompt: text })
+  const stop = (extra = {}) => cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 's16', ...extra }).out
+  const git = (args, env = {}) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, env: { ...process.env, ...env }, stdio: 'pipe' })
+  try {
+    assert.equal(cli(dir, ['init', '--no-hooks']).code, 0)
+    writeFileSync(join(dir, '.lessons/drafts/no-console-log.yml'), CONSOLE_DRAFT)
+    assert.equal(cli(dir, ['add', '.lessons/drafts/no-console-log.yml', '--baseline']).json().frozen, 1)
+    commit(dir)
+
+    assert.equal(prompt().out, '')
+    assert.equal(stop(), '', 'nothing changed')
+
+    // Written through Bash and committed before the stop: the working tree is clean.
+    prompt()
+    writeFileSync(join(dir, 'src/a.ts'), "export const a = 1\nconsole.log('a')\n")
+    commit(dir)
+    const first = JSON.parse(stop())
+    assert.equal(first.decision, 'block')
+    assert.match(first.reason, /src\/a\.ts:2/)
+    assert.doesNotMatch(first.reason, /src\/log\.ts/)
+    assert.equal(stop({ stop_hook_active: true }), '', 'never blocks twice in a row')
+
+    // Left unfixed: the next turn reports it again, as it does for an uncommitted one.
+    prompt()
+    assert.match(stop(), /src\/a\.ts:2/)
+    writeFileSync(join(dir, 'src/a.ts'), 'export const a = 2\n')
+    git(['commit', '-qam', 'amended', '--amend'])
+    assert.equal(stop(), '')
+
+    // A commit pulled in during the turn was made before it: not the agent's.
+    const main = git(['branch', '--show-current']).toString().trim()
+    git(['checkout', '-qb', 'theirs'])
+    writeFileSync(join(dir, 'src/theirs.ts'), "console.log('theirs')\n")
+    git(['add', '-A'])
+    git(['commit', '-qm', 'theirs'], { GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' })
+    git(['checkout', '-q', main])
+    prompt()
+    git(['merge', '-q', '--ff-only', 'theirs'])
+    assert.equal(stop(), '')
+
+    // A fix committed during the turn leaves the baseline too.
+    prompt()
+    writeFileSync(join(dir, 'src/log.ts'), "logger.info('old')\n")
+    commit(dir)
+    assert.equal(stop(), '')
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, '.lessons/baseline.json'), 'utf8')), {})
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-16: the first commit of a repository is checked at stop', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lesson-lint-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir })
+    cli(dir, ['init', '--no-hooks'])
+    writeFileSync(join(dir, '.lessons/rules/no-console-log.yml'), 'id: no-console-log\nlanguage: TypeScript\nseverity: error\nmessage: Use the logger.\nrule:\n  pattern: console.log($$$)\n')
+    cli(dir, ['hook', 'user-prompt-submit'], { cwd: dir, session_id: 's16', prompt: 'start' })
+    writeFileSync(join(dir, 'a.ts'), 'console.log(1)\n')
+    commit(dir)
+    assert.match(cli(dir, ['hook', 'stop'], { cwd: dir, session_id: 's16' }).out, /a\.ts:1/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -665,5 +733,125 @@ test('LL-14: examples reads a fix commit; its examples make a draft that passes 
     assert.equal(cli(dir, ['examples', 'nope']).code, 2)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+const NO_PG = `id: no-pg-in-http
+language: TypeScript
+severity: error
+message: Use the repository instead of importing pg in an HTTP handler.
+rule:
+  kind: import_statement
+  has:
+    field: source
+    regex: "^['\\"]pg['\\"]$"
+files: ['src/http/**']
+`
+const PG = "import { Pool } from 'pg'\n"
+
+/** A project whose `main` has NO_PG and no violation, on a branch that breaks the rule unless `clean`. */
+function pullRequest({ clean, base = {} } = {}) {
+  const dir = project({ '.lessons/rules/no-pg-in-http.yml': NO_PG, '.lessons/baseline.json': '{}\n', 'src/http/ok.ts': 'export const ok = 1\n', ...base })
+  execFileSync('git', ['branch', '-M', 'main'], { cwd: dir })
+  execFileSync('git', ['checkout', '-qb', 'pr'], { cwd: dir })
+  if (!clean) writeFileSync(join(dir, 'src/http/users.ts'), PG)
+  return dir
+}
+const PG_RULE = '.lessons/rules/no-pg-in-http.yml'
+const frozen = file => JSON.stringify({ 'no-pg-in-http': { [file]: [fingerprint(PG.trim())] } })
+
+test('LL-24: scan --against reports a rule weakened in the same change, where a plain scan passes', () => {
+  const edit = (from, to) => dir => writeFileSync(join(dir, PG_RULE), NO_PG.replace(from, to))
+  const cases = [
+    ['warning', edit('severity: error', 'severity: warning'), ['severity']],
+    ['off', edit('severity: error', "severity: 'off'"), ['severity']],
+    ['deleted', dir => rmSync(join(dir, PG_RULE)), ['missing']],
+    ['directory renamed', dir => renameSync(join(dir, 'src/http'), join(dir, 'src/web')), ['no-files']],
+    ['frozen', dir => writeFileSync(join(dir, '.lessons/baseline.json'), frozen('src/http/users.ts')), ['baseline']],
+    ['scope narrowed', edit("'src/http/**'", "'src/http/ok.ts'"), ['changed']],
+  ]
+  for (const [name, change, kinds] of cases) {
+    const dir = pullRequest()
+    try {
+      assert.equal(cli(dir, ['scan']).code, 1, `${name}: the violation is reported before the change`)
+      change(dir)
+      assert.equal(cli(dir, ['scan']).code, 0, `${name}: a plain scan passes`)
+      const r = cli(dir, ['scan', '--against', 'main', '--json'])
+      assert.equal(r.code, 1, name)
+      const { against } = r.json()
+      assert.deepEqual(against.weakened.map(w => [w.rule, w.kind]), kinds.map(k => ['no-pg-in-http', k]), name)
+      assert.equal(against.rules, 1)
+      assert.match(cli(dir, ['scan', '--against', 'main']).out, /WEAKENED no-pg-in-http .*\n1 weakened compared with main/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('LL-24: scan --against reports a broken rule, also when the file is not YAML any more', () => {
+  const dir = pullRequest({ clean: true })
+  try {
+    for (const text of [NO_PG.replace('kind: import_statement', 'kind: no_such_kind'), 'id: [\n']) {
+      writeFileSync(join(dir, PG_RULE), text)
+      const r = cli(dir, ['scan', '--against', 'main', '--json'])
+      assert.equal(r.code, 1)
+      assert.deepEqual(r.json().against.weakened.map(w => w.kind), ['broken'])
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-24: scan --against passes an unchanged project, a new rule with frozen matches and a smaller baseline', () => {
+  const dir = pullRequest({ clean: true, base: { 'src/http/old.ts': PG, '.lessons/baseline.json': frozen('src/http/old.ts') } })
+  try {
+    const same = cli(dir, ['scan', '--against', 'main', '--json'])
+    assert.equal(same.code, 0, same.err)
+    assert.deepEqual(same.json().against.weakened, [])
+    assert.equal('against' in cli(dir, ['scan', '--json']).json(), false)
+
+    // Comments and formatting are not a change of the rule. The old violation is fixed, a new rule freezes its own.
+    writeFileSync(join(dir, PG_RULE), '# why: see the ADR\n' + NO_PG.replace("['src/http/**']", '\n  - src/http/**'))
+    writeFileSync(join(dir, 'src/http/old.ts'), 'debugger\n')
+    writeFileSync(join(dir, '.lessons/rules/no-debugger.yml'), 'id: no-debugger\nlanguage: TypeScript\nmessage: Remove debugger.\nrule:\n  kind: debugger_statement\n')
+    writeFileSync(join(dir, '.lessons/baseline.json'), JSON.stringify({ 'no-debugger': { 'src/http/old.ts': [fingerprint('debugger')] } }))
+    const r = cli(dir, ['scan', '--against', 'main', '--json'])
+    assert.equal(r.code, 0, r.out + r.err)
+    assert.deepEqual(r.json().against.weakened, [])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-24: scan --against works in a project below the repository root', () => {
+  const dir = project({ [`app/${PG_RULE}`]: NO_PG, 'app/src/http/ok.ts': 'export const ok = 1\n' })
+  try {
+    const app = join(dir, 'app')
+    assert.equal(cli(app, ['scan', '--against', 'HEAD', '--json']).json().against.rules, 1)
+    rmSync(join(app, PG_RULE))
+    assert.deepEqual(cli(app, ['scan', '--against', 'HEAD', '--json']).json().against.weakened.map(w => w.kind), ['missing'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('LL-24: a ref that cannot be read is an error, and the printed fetch makes a shallow clone work', () => {
+  const origin = pullRequest({ clean: true })
+  const clone = mkdtempSync(join(tmpdir(), 'lesson-lint-'))
+  try {
+    execFileSync('git', ['clone', '-q', '--depth=1', '--branch', 'pr', pathToFileURL(origin).href, clone])
+    const r = cli(clone, ['scan', '--against', 'origin/main'])
+    assert.equal(r.code, 2)
+    const hint = /git (fetch --depth=1 origin \S+)/.exec(r.err)
+    assert.ok(hint, r.err)
+    execFileSync('git', hint[1].split(' '), { cwd: clone, stdio: 'ignore' })
+    const ok = cli(clone, ['scan', '--against', 'origin/main'])
+    assert.equal(ok.code, 0, ok.out + ok.err)
+    assert.match(ok.out, /0 weakened compared with origin\/main \([0-9a-f]{12}, 1 error-level rules\)/)
+    // An unset CI variable.
+    assert.equal(cli(clone, ['scan', '--against', '']).code, 2)
+  } finally {
+    rmSync(origin, { recursive: true, force: true })
+    rmSync(clone, { recursive: true, force: true })
   }
 })

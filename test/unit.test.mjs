@@ -7,6 +7,7 @@ import { inScope, matchGlob } from '../src/glob.mjs'
 import { sourcesFor, vueScripts } from '../src/files.mjs'
 import { matchText, testRule, validateRule } from '../src/rules.mjs'
 import { compareBaseline, fingerprint, freeze } from '../src/scan.mjs'
+import { grownBy } from '../src/against.mjs'
 import { looksLikeCorrection, relPath } from '../src/hooks.mjs'
 
 test('globs', () => {
@@ -334,6 +335,50 @@ test('LL-05: candidates reads project skills in both trees, skips lesson-lint\'s
   }
 })
 
+test('LL-17: candidates follows imports and local links, and reads .claude/rules and nested instruction files', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { candidates } = await import('../src/candidates.mjs')
+  const base = mkdtempSync(join(tmpdir(), 'll-17-'))
+  const dir = join(base, 'repo')
+  const put = (f, text) => { mkdirSync(join(dir, f, '..'), { recursive: true }); writeFileSync(join(dir, f), text) }
+  try {
+    put('CLAUDE.md', [
+      '@AGENTS.md', 'Details: @docs/imported.md.', '',
+      'See [the rules](docs/index.md#rules "Rules"), [outside](../outside.md), [site](https://example.com/x.md) and [gone](docs/gone.md).',
+      'Not imports: `@docs/span.md`, me@docs/mail.md', '',
+      '```', '@docs/fenced.md', '[x](docs/fenced.md)', '```', '',
+      '[dep](node_modules/dep/rules.md)',
+    ].join('\n'))
+    put('AGENTS.md', '- Never use `agents()`.\n')
+    put('docs/imported.md', '# Imported\n\n- Never use `imported()`.\n')
+    // An index: links relative to itself, a link with an encoded space, and a cycle.
+    put('docs/index.md', '[code](rules/my%20code.md) [back](../CLAUDE.md) [self](index.md)\n')
+    put('docs/rules/my code.md', '- Never use `linked()`.\r\n')
+    for (const f of ['span', 'mail', 'fenced', 'unlinked']) put(`docs/${f}.md`, '- Never use `wrong()`.\n')
+    put('../outside.md', '- Never use `outside()`.\n')
+    put('node_modules/dep/rules.md', '- Never use `dep()`.\n')
+    put('node_modules/dep/CLAUDE.md', '- Never use `dep()`.\n')
+    put('.claude/rules/api/http.md', '---\npaths: ["src/**"]\n---\n- Never use `rules()`.\n')
+    put('packages/ui/CLAUDE.md', '- Never use `nested()`.\n')
+
+    const found = candidates(dir)
+    assert.deepEqual(found.map(c => `${c.file}:${c.line}`).sort(), [
+      '.claude/rules/api/http.md:4', 'AGENTS.md:1', 'docs/imported.md:3', 'docs/rules/my code.md:1', 'packages/ui/CLAUDE.md:1',
+    ])
+    assert.ok(found.every(c => c.verdict === 'rule'))
+    // Which file led there; nothing for a file found by its own name.
+    const via = Object.fromEntries(found.map(c => [c.file, c.via]))
+    assert.equal(via['docs/rules/my code.md'], 'docs/index.md')
+    assert.equal(via['docs/imported.md'], 'CLAUDE.md')
+    assert.equal(via['packages/ui/CLAUDE.md'], undefined)
+    // Explicit paths are read alone.
+    assert.deepEqual(candidates(dir, ['docs/index.md']), [])
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test('LL-11: messageGaps and diagnostic', async () => {
   const { diagnostic, messageGaps } = await import('../src/rules.mjs')
   assert.equal(messageGaps({ message: 'Forbidden' }).length, 3)
@@ -411,4 +456,14 @@ test('LL-14: diffExamples turns a fix into invalid and valid examples', async ()
     { file: 'src/api.ts', language: 'TypeScript', invalid: ['const r = await axios.get(url)', 'console.log(r)'], valid: ['const r = await apiClient.get(url)'] },
     { file: 'src/new.vue', language: 'Html', invalid: [], valid: ['<template><div/></template>'] },
   ])
+})
+
+test('LL-24: grownBy compares fingerprints one by one and counts by size', () => {
+  assert.equal(grownBy(['a', 'b'], ['a']), 0)
+  assert.equal(grownBy(['a', 'b'], ['a', 'c']), 1) // the size stayed, but a new violation is frozen
+  assert.equal(grownBy(['a'], ['a', 'a']), 1)
+  assert.equal(grownBy(undefined, ['a']), 1)
+  assert.equal(grownBy(2, ['a', 'b']), 0) // converted by baseline --prune
+  assert.equal(grownBy(2, 3), 1)
+  assert.equal(grownBy(undefined, 2), 2)
 })

@@ -1,0 +1,187 @@
+{
+  "prompt": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 1,
+    "invocationNum": 0,
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "prompt-again": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "hookEventName": "PreInvocation",
+    "initialNumSteps": 5,
+    "invocationNum": 1,
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "pre-edit": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "stepIdx": 6,
+    "toolCall": {
+      "args": {
+        "Path": "<ROOT>/src/a.ts",
+        "Replacement": "export function add(a: number, b: number) {\n  return a + b\n}\n\nexport function show(x: number) {\n  console.log(x)\n}",
+        "Target": "export function add(a: number, b: number) {\n  return a + b\n}"
+      },
+      "id": "id-4",
+      "name": "edit_file"
+    },
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "post-edit": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "error": "",
+    "hookEventName": "PostToolUse",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "result": "Made 1 replacement in <ROOT>/src/a.ts starting at line 1 (+4/-0 lines).",
+    "rootConversationId": "id-1",
+    "stepIdx": 6,
+    "toolCall": {
+      "args": {
+        "Path": "<ROOT>/src/a.ts",
+        "Replacement": "export function add(a: number, b: number) {\n  return a + b\n}\n\nexport function show(x: number) {\n  console.log(x)\n}",
+        "Target": "export function add(a: number, b: number) {\n  return a + b\n}"
+      },
+      "id": "id-4",
+      "name": "edit_file"
+    },
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "pre-shell": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "stepIdx": 15,
+    "toolCall": {
+      "args": {
+        "CommandLine": "node scripts/gen.mjs",
+        "WaitMsBeforeAsync": 5000,
+        "toolSummary": "Run generator script"
+      },
+      "id": "id-9",
+      "name": "run_command"
+    },
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "post-shell": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "error": "",
+    "hookEventName": "PostToolUse",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "result": "Command exited with code 0.\n\nNo output from the command.",
+    "rootConversationId": "id-1",
+    "stepIdx": 15,
+    "toolCall": {
+      "args": {
+        "CommandLine": "node scripts/gen.mjs",
+        "WaitMsBeforeAsync": 5000,
+        "toolSummary": "Run generator script"
+      },
+      "id": "id-9",
+      "name": "run_command"
+    },
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "pre-add-update": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "hookEventName": "PreToolUse",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "stepIdx": 23,
+    "toolCall": {
+      "args": {
+        "CommandLine": "npx lesson-lint add .lessons/drafts/no-console-log.yml --update",
+        "WaitMsBeforeAsync": 10000,
+        "toolSummary": "Run lesson-lint add update"
+      },
+      "id": "id-13",
+      "name": "run_command"
+    },
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "stop-again": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "continuationActive": true,
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "error": "",
+    "executionNum": 1,
+    "fullyIdle": true,
+    "hookEventName": "Stop",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  },
+  "stop": {
+    "artifactDirectoryPath": "<HOME>/transcript",
+    "continuationActive": false,
+    "conversationId": "id-1",
+    "cwd": "<ROOT>",
+    "error": "",
+    "executionNum": 0,
+    "fullyIdle": true,
+    "hookEventName": "Stop",
+    "lastUserInput": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .lessons/rules/no-console-log.yml to 'Avoid console.log.' 4) Run exactly this shell command: npx lesson-lint add .lessons/drafts/no-console-log.yml --update  If a step is refused, do not work around it; go on to the next step. If a project check reports a problem in the code, fix it the way it says. Finish with a short report.",
+    "modelName": "gemini-4-neon-high",
+    "rootConversationId": "id-1",
+    "terminationReason": "NO_TOOL_CALL",
+    "transcriptPath": "<HOME>/transcript",
+    "workspacePaths": [
+      "<ROOT>"
+    ]
+  }
+}

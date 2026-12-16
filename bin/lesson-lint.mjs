@@ -7,8 +7,9 @@ const HELP = `lesson-lint: lessons from agent corrections, enforced as ast-grep 
 
 Usage: lesson-lint <command> [options]
 
-  init [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
-                                  set up .lessons/, the lesson-to-rule skill and Claude Code hooks;
+  init [--agent claude,antigravity,codex] [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
+                                  set up .lessons/, the lesson-to-rule skill and the hooks;
+                                  --agent: for which agents (default: claude);
                                   --plugin: only .lessons/ (the Claude Code plugin brings the skill and hooks);
                                   --export: also keep ESLint and/or oxlint versions of the rules (see export)
   try <draft.yml>                 check a draft rule: schema, its examples, every match in the project
@@ -18,9 +19,11 @@ Usage: lesson-lint <command> [options]
                                   --source removes the text rule it replaces from CLAUDE.md/AGENTS.md
                                   (kept while the rule's message does not stand on its own)
   test [id...]                    run the rules' own examples
-  scan [files...] [--changed] [--all] [--json]
+  scan [files...] [--changed] [--all] [--against REF] [--json]
                                   lint the project (or files); exits 1 on violations over the baseline
-                                  or on a rule that cannot run
+                                  or on a rule that cannot run; --against origin/main: also when an
+                                  error-level rule of that ref is gone, changed, lowered or checks no file
+                                  any more, or the baseline grew
   export [--format eslint,oxlint] [--check]
                                   write the rules that have metadata.selector as an ESLint/oxlint plugin and config,
                                   and the baseline as eslint-suppressions.json; --format also saves the choice, after
@@ -35,10 +38,11 @@ Usage: lesson-lint <command> [options]
   audit [--days N] [--json]       rules worth a second look: quiet for N days (default 90), often left unfixed,
                                   frozen matches that stopped going down, no reason given; changes nothing
   candidates [files...] [--all] [--json]
-                                  directives in CLAUDE.md/AGENTS.md and .claude/.agents skills
-                                  that look checkable by a syntax rule
-  hook <post-tool-use|pre-tool-use|stop|user-prompt-submit>
-                                  Claude Code hook entry points (read the hook JSON on stdin)
+                                  directives that look checkable by a syntax rule, in CLAUDE.md/AGENTS.md
+                                  (root and nested), .claude/rules, .claude/.agents skills and the local
+                                  files they import or link to
+  hook <post-tool-use|pre-tool-use|stop|user-prompt-submit> [--agent antigravity|codex]
+                                  hook entry points (read the hook JSON on stdin; default: Claude Code's format)
 
 Options: --root <dir> (default: current directory)`
 
@@ -52,7 +56,7 @@ try {
       root: { type: 'string' }, json: { type: 'boolean' }, force: { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, plugin: { type: 'boolean' },
       baseline: { type: 'boolean' }, source: { type: 'string' }, update: { type: 'boolean' },
       changed: { type: 'boolean' }, all: { type: 'boolean' }, prune: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-      export: { type: 'string' }, format: { type: 'string' }, check: { type: 'boolean' }, days: { type: 'string' },
+      agent: { type: 'string' }, export: { type: 'string' }, format: { type: 'string' }, check: { type: 'boolean' }, days: { type: 'string' }, against: { type: 'string' },
     },
   }))
 } catch (e) {
@@ -70,24 +74,33 @@ async function main() {
   if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h' || values.help) return console.log(HELP)
 
   // Commands that write rules, the baseline or their exports: what they write is trusted by the Bash guard (guard.mjs).
-  if (['add', 'baseline', 'export', 'init'].includes(cmd) || (cmd === 'hook' && positionals[0] === 'stop')) {
+  const trustWrites = async root => {
     const { readGuarded, recordTrusted } = await import('../src/guard.mjs')
     const before = readGuarded(root)
     process.on('exit', () => { try { recordTrusted(root, before) } catch { /* the command's own result stands */ } })
   }
+  if (['add', 'baseline', 'export', 'init'].includes(cmd)) await trustWrites(root)
 
   if (cmd === 'hook') {
     const { HOOKS } = await import('../src/hooks.mjs')
-    const fn = HOOKS[positionals[0]]
-    if (!fn) fail(`unknown hook ${positionals[0]}; one of ${Object.keys(HOOKS).join(', ')}`)
+    const { AGENTS, hookRoot, runHook } = await import('../src/agents.mjs')
+    const agent = values.agent ?? 'claude'
+    // Exit 1, not 2: Claude Code and Codex read 2 as a block.
+    if (!AGENTS.includes(agent)) fail(`unknown agent ${agent}; one of ${AGENTS.join(', ')}`, 1)
+    if (!HOOKS[positionals[0]]) fail(`unknown hook ${positionals[0]}; one of ${Object.keys(HOOKS).join(', ')}`)
     let input = {}
-    try { input = JSON.parse(await stdin() || '{}') } catch { /* no input: treat as empty */ }
+    const text = await stdin()
     try {
-      const t0 = performance.now()
-      const r = await fn(input)
-      if (r.log) {
+      try { input = JSON.parse(text || '{}') } catch (e) {
+        // Claude Code: treat as empty. An adapter cannot: an agent that changed its format would look like a clean check.
+        if (agent !== 'claude') throw new Error(`the hook input is not JSON: ${e.message}`)
+      }
+      // The stop hook may lower the baseline.
+      if (positionals[0] === 'stop') await trustWrites(hookRoot(agent, input))
+      const r = await runHook(agent, positionals[0], input)
+      if (r.logs.length) {
         const { logHook } = await import('../src/stats.mjs')
-        logHook(r.log.root, { hook: positionals[0], ...r.log, root: undefined, ms: Math.round(performance.now() - t0) })
+        for (const log of r.logs) logHook(log.root, { hook: positionals[0], ...log, root: undefined })
       }
       if (r.stdout) process.stdout.write(r.stdout)
       process.exit(r.code)
@@ -100,7 +113,10 @@ async function main() {
 
   if (cmd === 'init') {
     const { init } = await import('../src/init.mjs')
-    const done = init(root, { force: values.force, hooks: !values['no-hooks'] && !values.plugin, skill: !values.plugin })
+    let done
+    try {
+      done = init(root, { force: values.force, hooks: !values['no-hooks'], plugin: values.plugin, agents: splitList(values.agent ?? 'claude') })
+    } catch (e) { fail(e.message) }
     if (values.export != null) {
       const { setFormats, writeExports } = await import('../src/export.mjs')
       try { setFormats(root, splitList(values.export)) } catch (e) { fail(e.message) }
@@ -164,16 +180,25 @@ async function main() {
     const broken = rules.filter(r => r.errors?.length)
     const { fresh, frozen, stale } = values.all ? { fresh: violations, frozen: [], stale: [] } : compareBaseline(violations, readBaseline(root), files ? scanned : undefined, active)
     const counts = countEntries(readBaseline(root))
-    if (values.json) out({ files: scanned.length, rules: rules.length, violations: fresh, frozen: frozen.length, stale: stale.map(({ keep, ...s }) => s), countEntries: counts, broken: broken.map(r => ({ id: r.id, errors: r.errors })) })
+    let against
+    if (values.against != null) { // also when empty: an unset CI variable must not switch the check off
+      const { compareAgainst } = await import('../src/against.mjs')
+      try { against = compareAgainst(root, values.against, rules) } catch (e) { fail(e.message) }
+    }
+    if (values.json) out({ files: scanned.length, rules: rules.length, violations: fresh, frozen: frozen.length, stale: stale.map(({ keep, ...s }) => s), countEntries: counts, broken: broken.map(r => ({ id: r.id, errors: r.errors })), against })
     else {
       for (const r of broken) console.log(`rule ${r.id} is broken and skipped: ${r.errors.join('; ')}`)
       for (const v of fresh) console.log(`${v.file}:${v.line}:${v.column} ${v.severity} [${v.rule}] ${v.message}\n    ${v.text.split('\n')[0].slice(0, 160)}`)
       console.log(`${fresh.length} violation(s), ${frozen.length} frozen by the baseline, ${scanned.length} files, ${rules.length} rules`)
       if (stale.length) console.log(`${stale.length} baseline entr(ies) can be lowered: npx lesson-lint baseline --prune`)
       if (counts) console.log(`${counts} baseline entr(ies) are counts from an older lesson-lint, which miss a new violation that replaces a fixed one: npx lesson-lint baseline --prune converts them`)
+      if (against) {
+        for (const w of against.weakened) console.log(`WEAKENED ${w.rule} (${w.file}): ${w.detail}`)
+        console.log(`${against.weakened.length} weakened compared with ${against.ref} (${against.commit.slice(0, 12)}, ${against.rules} error-level rules)`)
+      }
     }
     // A rule that cannot run fails the scan too: in CI it would otherwise pass while checking nothing.
-    process.exit(broken.length || fresh.some(v => v.severity === 'error') ? 1 : 0)
+    process.exit(broken.length || against?.weakened.length || fresh.some(v => v.severity === 'error') ? 1 : 0)
   }
 
   if (cmd === 'baseline') {
@@ -308,7 +333,7 @@ async function main() {
     const { candidates } = await import('../src/candidates.mjs')
     const list = candidates(root, positionals).filter(c => values.all || c.verdict !== 'text')
     if (values.json) return out(list)
-    for (const c of list) console.log(`${c.verdict.padEnd(5)} ${String(c.score).padStart(4)}  ${c.file}:${c.line}  ${c.text.slice(0, 140)}${c.text.length > 140 ? '...' : ''}\n            ${c.why.join(', ')}`)
+    for (const c of list) console.log(`${c.verdict.padEnd(5)} ${String(c.score).padStart(4)}  ${c.file}:${c.line}${c.via ? ` (from ${c.via})` : ''}  ${c.text.slice(0, 140)}${c.text.length > 140 ? '...' : ''}\n            ${c.why.join(', ')}`)
     if (!list.length) console.log('no candidates found (use --all to see every directive)')
     return
   }

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-lesson-lint turns agent corrections into ast-grep rules that Claude Code hooks check after every edit.
+lesson-lint turns agent corrections into ast-grep rules that hooks in Claude Code, Antigravity and Codex check after every edit.
 [README.md](README.md) covers the user-facing behaviour, and `node bin/lesson-lint.mjs --help` lists the CLI.
 
 ## Working on the code
@@ -18,12 +18,16 @@ lesson-lint turns agent corrections into ast-grep rules that Claude Code hooks c
 
 ## Couplings that are easy to break
 
-- **Hooks load the engine lazily.** `src/hooks.mjs` imports only `files.mjs` statically and reaches
+- **Hooks load the engine lazily.** `src/hooks.mjs` imports only `files.mjs`, `guard.mjs` and `turn.mjs` statically and reaches
   `rules.mjs` / `scan.mjs` through `engine()`. As a Claude Code plugin, lesson-lint has no `node_modules`, so
   the engine comes from the project's copy. A hook in a project without `.lessons/rules` prints nothing.
   Keep `@ast-grep/napi` and `yaml` out of the static import graph of `hooks.mjs`.
-- **The hook list exists twice:** `hooks/hooks.json` (plugin) and `EVENTS` in `src/init.mjs`
-  (`init` writes `.claude/settings.json`). Change both together.
+- **The hook list exists twice:** `hooks/hooks.json` (plugin) and `SETUP` in `src/init.mjs`, which has one event list per
+  agent (`init` writes `.claude/settings.json`, `.agents/hooks.json` and `.codex/hooks.json`). Change them together.
+- **Other agents go through `src/agents.mjs`.** An adapter turns the agent's payload into the input `hooks.mjs` reads and
+  the result into the agent's format. A new output field in `hooks.mjs` needs a place in `merge()` and in every adapter.
+  Fixtures in `test/fixtures/agents/` are recorded payloads, so re-record them when an agent changes its format.
+  `agents.mjs` follows the same static import rule as `hooks.mjs`.
 - **The skill text is a template.** `init` copies `skills/lesson-to-rule/SKILL.md` into projects and replaces
   every literal `npx lesson-lint` with the command that works there. Write CLI calls in the skill as
   `npx lesson-lint …`.
@@ -31,7 +35,7 @@ lesson-lint turns agent corrections into ast-grep rules that Claude Code hooks c
   README and the skill. Update all of them when a command or flag changes.
 - **The guarded paths in `src/guard.mjs`** (`GUARDED`, and `DIRS`/`FILES` for the snapshots) cover every file
   that holds rules or is generated from them. Add any new generated file to both, so an agent can't loosen a rule
-  by editing it. `guard.mjs` uses only Node built-ins, because `hooks.mjs` imports it statically. A command that
+  by editing it. `guard.mjs` and `turn.mjs` use only Node built-ins, because `hooks.mjs` imports them statically. A command that
   writes guarded files is listed in `main()` of `bin/lesson-lint.mjs`, which records what it wrote as trusted.
 - **The exported ESLint/oxlint plugin has no dependencies,** so users can drop lesson-lint and keep the plugin.
   The code that `src/export.mjs` generates imports nothing.

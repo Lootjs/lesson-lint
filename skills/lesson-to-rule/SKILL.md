@@ -11,6 +11,8 @@ and only when a syntax pattern can really check it.
 
 Commands (run from the project root): `npx lesson-lint try <draft>`, `npx lesson-lint add <draft>`,
 `npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`, `npx lesson-lint audit`, `npx lesson-lint examples <commit>`.
+`npx lesson-lint scan --against <ref>` compares the rules and the baseline with a branch. When it says `WEAKENED`, fix the
+code or restore the rule; if the rule change is intended, tell the user that a rule owner has to approve it.
 
 ## 1. Decide whether it can be a rule
 
@@ -25,8 +27,9 @@ It stays text when it is judgement, process or agent behaviour: "don't guess API
 Say so to the user in one line and stop. A rule that cannot be precise produces false positives,
 and false positives teach agents to work around rules.
 
-To find candidates in existing instruction files and project skills (`.claude/skills/**/SKILL.md`,
-`.agents/skills/**/SKILL.md`; this skill is skipped): `npx lesson-lint candidates` (a heuristic; read each one).
+To find candidates in existing instruction files (root and nested `CLAUDE.md`/`AGENTS.md`, `.claude/rules/`), project
+skills (`.claude/skills/**/SKILL.md`, `.agents/skills/**/SKILL.md`; this skill is skipped) and the local files they
+import or link to: `npx lesson-lint candidates` (a heuristic; read each one).
 
 The lesson can also come from a review comment, a failing test or a bug fix. When there is a commit that fixes it,
 `npx lesson-lint examples <commit>` lists the lines it removed (candidates for `tests.invalid`) and added (for
@@ -131,7 +134,8 @@ npx lesson-lint add .lessons/drafts/<id>.yml [--baseline] [--source CLAUDE.md]
   is listed in that folder's `CLAUDE.md`/`AGENTS.md` if it has one (`source.listedIn`).
 - `--update` replaces a rule with the same id.
 
-`add --baseline` and `add --update` ask the user for approval. Run each lesson-lint command on its own, not
+`add --baseline` and `add --update` ask the user for approval. In Codex a hook refuses them instead: show the user the
+matches or the rule change, and give them the command to run in their own terminal. Run each lesson-lint command on its own, not
 chained with other commands in one Bash call.
 
 Do not edit `.lessons/rules/`, `.lessons/rule-tests/` or `.lessons/baseline.json` by hand or through the shell: a hook

@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, posix, relative } from 'node:path'
+import { inSkippedDir, listFiles, toPosix } from './files.mjs'
 
 // Find the directives in agent instruction files (CLAUDE.md, AGENTS.md, ...) and guess which ones a syntax rule
 // can check. It is a heuristic triage for the agent, not a decision: "rule" = worth drafting, "maybe" = look closer,
@@ -12,8 +13,13 @@ export const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md', '.claude/CLAUDE.md',
 export const SKILL_DIRS = ['.claude/skills', '.agents/skills']
 const OWN_SKILL = 'lesson-to-rule'
 
-/** Every SKILL.md under the project's skill directories, as POSIX paths relative to `root`, except lesson-lint's own. */
-export function skillFiles(root) {
+// Claude Code also loads every Markdown file under .claude/rules, and a directory's own instruction file when the agent
+// works there.
+const RULES_DIR = '.claude/rules'
+const NESTED = /\/(CLAUDE|AGENTS|GEMINI|CLAUDE\.local)\.md$|\/\.claude\/rules\/.*\.md$/
+
+/** Files under `dirs` whose name `wanted` accepts, as POSIX paths relative to `root`. Reads the disk: these directories may be gitignored. */
+function filesUnder(root, dirs, wanted) {
   const out = []
   const walk = (dir, depth) => {
     let entries
@@ -21,10 +27,67 @@ export function skillFiles(root) {
     for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const rel = `${dir}/${e.name}`
       if (e.isDirectory() && e.name !== 'node_modules' && depth < 6) walk(rel, depth + 1)
-      else if (e.isFile() && e.name === 'SKILL.md' && !isOwnSkill(root, rel)) out.push(rel)
+      else if (e.isFile() && wanted(e.name)) out.push(rel)
     }
   }
-  for (const d of SKILL_DIRS) walk(d, 0)
+  for (const d of dirs) walk(d, 0)
+  return out
+}
+
+/** Every SKILL.md under the project's skill directories, as POSIX paths relative to `root`, except lesson-lint's own. */
+export function skillFiles(root) {
+  return filesUnder(root, SKILL_DIRS, name => name === 'SKILL.md').filter(f => !isOwnSkill(root, f))
+}
+
+/**
+ * Local text files a Markdown file points to, as POSIX paths relative to the project root: `@path` imports and [links](path).
+ * Code spans and fences are left out, and so are paths outside the project and in dependency directories.
+ */
+export function linkedFiles(file, markdown) {
+  const text = markdown.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1.*$/gm, '').replace(/(`+)[^`][\s\S]*?\1/g, '')
+  const found = [
+    ...[...text.matchAll(/(?:^|[\s(])@([^\s`)]+)/g)].map(m => m[1].replace(/[.,;:!?]+$/, '')),
+    ...[...text.matchAll(/(?<!!)\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^\s)]+))/g)].map(m => {
+      const target = (m[1] ?? m[2]).replace(/[#?].*$/, '')
+      try { return decodeURIComponent(target) } catch { return target }
+    }),
+  ]
+  const out = new Set()
+  for (const target of found) {
+    if (!/\.(md|mdc|markdown|txt)$/i.test(target) || /^([a-z][\w+.-]*:|~|\/\/)/i.test(target)) continue
+    const rel = posix.normalize(target.startsWith('/') ? target.slice(1) : posix.join(posix.dirname(file), target))
+    if (!rel.startsWith('../') && !inSkippedDir(rel)) out.add(rel)
+  }
+  return [...out]
+}
+
+/**
+ * The files `candidates` reads by default, as [{ file, via }]: instruction files at the root and in directories,
+ * .claude/rules, project skills, and the local files these point to (`via` is the file that does). Each file comes once,
+ * also when it is linked twice, in a cycle, or through a symlink.
+ */
+export function instructionSources(root) {
+  const queue = [
+    ...INSTRUCTION_FILES.filter(f => existsSync(join(root, f))),
+    ...filesUnder(root, [RULES_DIR], name => name.endsWith('.md')),
+    ...listFiles(root, f => NESTED.test('/' + f)).sort(),
+    ...skillFiles(root),
+  ].map(file => ({ file }))
+  const top = realpathSync.native(root)
+  const seen = new Set()
+  const out = []
+  for (const s of queue) {
+    let real
+    try { real = realpathSync.native(join(root, s.file)); if (!statSync(real).isFile()) continue } catch { continue } // a dead link
+    if (seen.has(real)) continue
+    seen.add(real)
+    if (s.via) {
+      const rel = toPosix(relative(top, real))
+      if (rel.startsWith('../') || isAbsolute(rel) || isOwnSkill(root, s.file)) continue // a symlink out of the project
+    }
+    out.push(s)
+    for (const file of linkedFiles(s.file, readFileSync(real, 'utf8'))) queue.push({ file, via: s.file })
+  }
   return out
 }
 
@@ -131,14 +194,14 @@ export function classify(text) {
   return { score, verdict, why: best?.why ?? [], clause: best?.clause ?? '' }
 }
 
-/** Candidates from instruction files and project skills under `root` (or the given files). */
+/** Candidates from the instruction files under `root` (see instructionSources), or from the given files alone. */
 export function candidates(root, files) {
-  const list = files?.length ? files : [...INSTRUCTION_FILES.filter(f => existsSync(join(root, f))), ...skillFiles(root)]
+  const list = files?.length ? files.map(file => ({ file })) : instructionSources(root)
   const out = []
-  for (const f of list) {
+  for (const { file: f, via } of list) {
     const p = join(root, f)
     if (!existsSync(p)) continue
-    for (const d of directives(readFileSync(p, 'utf8'))) out.push({ file: f, ...d, ...classify(d.text) })
+    for (const d of directives(readFileSync(p, 'utf8'))) out.push({ file: f, ...(via ? { via } : {}), ...d, ...classify(d.text) })
   }
   return out.sort((a, b) => b.score - a.score)
 }

@@ -109,10 +109,10 @@ function tally(list) {
   return m
 }
 
-/** The file as committed in HEAD, or null (no repository, no commit, or a new file). */
-export function headText(root, file) {
+/** The file as committed in HEAD (or in `ref`), or null (no repository, no commit, or a new file). */
+export function headText(root, file, ref = 'HEAD') {
   try {
-    return execFileSync('git', ['show', `HEAD:./${file}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 })
+    return execFileSync('git', ['show', `${ref}:./${file}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 * 1024 * 1024 })
   } catch { return null }
 }
 
@@ -175,17 +175,20 @@ export function scanRule(root, rule, files = listFiles(root)) {
 
 /** The files a rule checks: its languages, `files` and `ignores`, outside .lessons/, present in the working tree. */
 export function eligibleFiles(root, rule, files = listFiles(root)) {
-  return files.filter(file => !file.startsWith(DIR + '/') && inScope(file, rule) &&
-    langsOf(file).some(l => ruleLangs(rule).includes(l)) &&
-    existsSync(join(root, file))) // tracked but deleted in the working tree: skipped
+  return files.filter(file => checksFile(rule, file) && existsSync(join(root, file))) // tracked but deleted in the working tree: skipped
 }
+
+/** Whether a rule checks a file, by its path alone. */
+export const checksFile = (rule, file) => !file.startsWith(DIR + '/') && inScope(file, rule) &&
+  langsOf(file).some(l => ruleLangs(rule).includes(l))
 
 /**
  * For entries of an older baseline (counts), HEAD tells which matches are new: a fresh match whose rule and code also
  * match in the file's committed version is marked `old`. Groups where nothing would stay new are left as they are.
  * Fingerprinted entries need no help: their fresh matches are exactly the new ones.
+ * `refOf(file)` names the commit to compare with when it is not HEAD.
  */
-export function markOld(root, rules, fresh) {
+export function markOld(root, rules, fresh, refOf = () => 'HEAD') {
   const groups = new Map()
   for (const v of fresh) {
     if (!(v.allowed > 0)) continue
@@ -196,7 +199,7 @@ export function markOld(root, rules, fresh) {
   const heads = new Map()
   for (const vs of groups.values()) {
     const { rule, file } = vs[0]
-    if (!heads.has(file)) heads.set(file, headText(root, file))
+    if (!heads.has(file)) heads.set(file, headText(root, file, refOf(file)))
     const text = heads.get(file)
     const r = rules.find(x => x.id === rule)
     if (text == null || !r) continue
