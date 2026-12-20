@@ -1,0 +1,37 @@
+[
+  { "correction": true, "lang": "en", "text": "we moved off moment.js, any new date stuff goes through date-fns" },
+  { "correction": true, "lang": "en", "text": "why is there axios again?? we agreed on the fetch wrapper in lib/http" },
+  { "correction": true, "lang": "en", "text": "Please stop adding `any` to the TS types, use unknown and narrow it" },
+  { "correction": true, "lang": "en", "text": "no default exports in this repo pls, named exports only" },
+  { "correction": true, "lang": "en", "text": "enzyme is legacy here, write component tests with @testing-library/react" },
+  { "correction": true, "lang": "en", "text": "in Go we wrap errors with fmt.Errorf(\"...: %w\", err), not errors.New with string concat" },
+  { "correction": true, "lang": "en", "text": "print() for debugging again? use the logger from app.core.logging" },
+  { "correction": true, "lang": "en", "text": "we don't do !important in the scss, fix the specificity or use the utility classes" },
+
+  { "correction": false, "lang": "en", "text": "can you add pagination to the /orders endpoint? 20 per page" },
+  { "correction": false, "lang": "en", "text": "is useEffect the right place for this fetch or should it go in the route loader?" },
+  { "correction": false, "lang": "en", "text": "never push to main directly, open a PR and wait for my review" },
+  { "correction": false, "lang": "en", "text": "getting this when I run the tests:\n```\nTypeError: Cannot read properties of undefined (reading 'map')\n    at OrderList (src/components/OrderList.tsx:42:18)\n```" },
+  { "correction": false, "lang": "en", "text": "the date-fns format call shows the wrong timezone for users in Tokyo, can you look into it" },
+  { "correction": false, "lang": "en", "text": "nice, the reducer refactor looks way cleaner" },
+  { "correction": false, "lang": "en", "text": "instead of running the whole suite every time just run pytest tests/test_billing.py while you iterate" },
+  { "correction": false, "lang": "en", "text": "not sure the cache should live in this service at all, think about where that boundary belongs" },
+
+  { "correction": true, "lang": "ru", "text": "опять moment?? договаривались же на dayjs" },
+  { "correction": true, "lang": "ru", "text": "в тестах только vi.fn(), jest.fn у нас нет, мы на vitest" },
+  { "correction": true, "lang": "ru", "text": "lodash целиком не импортируй, бери из lodash-es по одной функции" },
+  { "correction": true, "lang": "ru", "text": "requests в проекте больше не используем, переехали на httpx" },
+  { "correction": true, "lang": "ru", "text": "useState для полей формы не надо, тут везде react-hook-form" },
+  { "correction": true, "lang": "ru", "text": "в execute запросы через f-строки не собирай, только параметры %s" },
+  { "correction": true, "lang": "ru", "text": "inline style={{}} у нас под запретом, стили через css modules" },
+  { "correction": true, "lang": "ru", "text": "panic в хендлерах нельзя, возвращай error наверх" },
+
+  { "correction": false, "lang": "ru", "text": "добавь эндпоинт для экспорта заказов в csv" },
+  { "correction": false, "lang": "ru", "text": "никогда не пушь в main без моего ок, сначала покажи дифф" },
+  { "correction": false, "lang": "ru", "text": "а почему тут useMemo, он вообще что-то даёт в этом компоненте?" },
+  { "correction": false, "lang": "ru", "text": "падает на старте:\n```\nModuleNotFoundError: No module named 'httpx'\n```\nчто-то с зависимостями" },
+  { "correction": false, "lang": "ru", "text": "вместо того чтобы гонять все тесты, запускай пока только go test ./internal/billing/..." },
+  { "correction": false, "lang": "ru", "text": "dayjs криво парсит дату с бэка, 31.12 превращается в 1 января, глянь" },
+  { "correction": false, "lang": "ru", "text": "отлично, теперь работает, спасибо" },
+  { "correction": false, "lang": "ru", "text": "подумай, нужен ли вообще отдельный сервис под нотификации или нельзя просто оставить в монолите" }
+]

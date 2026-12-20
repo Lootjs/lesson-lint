@@ -18,14 +18,18 @@ lesson-lint turns agent corrections into ast-grep rules that hooks in Claude Cod
 
 ## Couplings that are easy to break
 
-- **Hooks load the engine lazily.** `src/hooks.mjs` imports only `files.mjs`, `guard.mjs` and `turn.mjs` statically and reaches
+- **Hooks load the engine lazily.** `src/hooks.mjs` imports only `files.mjs`, `guard.mjs`, `turn.mjs` and `corrections.mjs` statically and reaches
   `rules.mjs` / `scan.mjs` through `engine()`. As a Claude Code plugin, lesson-lint has no `node_modules`, so
   the engine comes from the project's copy. A hook in a project without `.lessons/rules` prints nothing.
-  Keep `@ast-grep/napi` and `yaml` out of the static import graph of `hooks.mjs`.
-- **The hook list exists twice:** `hooks/hooks.json` (plugin) and `SETUP` in `src/init.mjs`, which has one event list per
-  agent (`init` writes `.claude/settings.json`, `.agents/hooks.json` and `.codex/hooks.json`). Change them together.
-- **Other agents go through `src/agents.mjs`.** An adapter turns the agent's payload into the input `hooks.mjs` reads and
-  the result into the agent's format. A new output field in `hooks.mjs` needs a place in `merge()` and in every adapter.
+  Keep `@ast-grep/napi` and `yaml` out of the static import graph of `hooks.mjs` (a unit test walks it).
+- **The hook list exists twice:** `hooks/hooks.json` (plugin) and each agent's `install.events` in the registry in
+  `src/agents.mjs` (`init` writes `.claude/settings.json`, `.agents/hooks.json` and `.codex/hooks.json` from it). Change
+  them together; an `LL-26` test in `test/agents.test.mjs` compares Claude's events with the manifest.
+- **Every agent goes through `src/agents.mjs`,** Claude Code included. An adapter turns the agent's payload into
+  `HookInput` events and renders the merged `HookResult` in the agent's format (both typedefs are in `hooks.mjs`). The
+  four hooks never see an agent's field names or JSON. A new `HookResult` field needs a place in `merge()` and in every
+  adapter's `output`, and `test/fixtures/agents/contract.json` pins what each agent gets
+  (`UPDATE_CONTRACT=1 node --test test/agents.test.mjs` records it again when that output is meant to change).
   Fixtures in `test/fixtures/agents/` are recorded payloads, so re-record them when an agent changes its format.
   `agents.mjs` follows the same static import rule as `hooks.mjs`.
 - **The skill text is a template.** `init` copies `skills/lesson-to-rule/SKILL.md` into projects and replaces
@@ -35,7 +39,7 @@ lesson-lint turns agent corrections into ast-grep rules that hooks in Claude Cod
   README and the skill. Update all of them when a command or flag changes.
 - **The guarded paths in `src/guard.mjs`** (`GUARDED`, and `DIRS`/`FILES` for the snapshots) cover every file
   that holds rules or is generated from them. Add any new generated file to both, so an agent can't loosen a rule
-  by editing it. `guard.mjs` and `turn.mjs` use only Node built-ins, because `hooks.mjs` imports them statically. A command that
+  by editing it. `guard.mjs`, `turn.mjs` and `corrections.mjs` use only Node built-ins, because `hooks.mjs` imports them statically. A command that
   writes guarded files is listed in `main()` of `bin/lesson-lint.mjs`, which records what it wrote as trusted.
 - **The exported ESLint/oxlint plugin has no dependencies,** so users can drop lesson-lint and keep the plugin.
   The code that `src/export.mjs` generates imports nothing.

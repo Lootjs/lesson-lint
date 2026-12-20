@@ -6,9 +6,13 @@ import { pathToFileURL } from 'node:url'
 import { extOf, LANG_EXT, toPosix } from './files.mjs'
 import { GUARDED, needsApproval, restoreAfterBash, saveSnapshot, untrustedChanges } from './guard.mjs'
 import { committedFiles, markTurn, readTurn, startTurn } from './turn.mjs'
+import { correctionHint, detectCorrection, earlierCorrections, uncoveredKeys } from './corrections.mjs'
 
-// Claude Code hooks. Each reads the hook JSON from stdin and returns { stdout, code }. Other agents reach them through
-// agents.mjs, which translates both ways.
+// Detection lives in corrections.mjs; these stay importable from here.
+export { correctionKeys, looksLikeCorrection } from './corrections.mjs'
+
+// The four hooks, in no agent's format. agents.mjs turns each agent's payload into HookInput events and the merged
+// HookResults into what that agent reads, Claude Code included; the CLI writes the logs.
 // napi is loaded lazily so a hook on a file we cannot lint costs only Node's startup.
 //
 //   post-tool-use       after Edit/Write: lint the edited file, feed violations over the baseline back to the agent;
@@ -40,9 +44,44 @@ async function engine(root, name) {
 // Projects that never ran `lesson-lint init` are left alone: no napi load, no output.
 const hasRules = root => existsSync(join(root, '.lessons', 'rules'))
 
-/** `input.root` comes from an adapter (agents.mjs): other agents do not set CLAUDE_PROJECT_DIR. */
-export function projectRoot(input) {
-  return input.root || process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd()
+/**
+ * One hook event, as an adapter in agents.mjs gives it.
+ * @typedef {object} HookInput
+ * @property {string} root the project root
+ * @property {string} agent one of AGENTS (agents.mjs)
+ * @property {string} [session] the agent's session id
+ * @property {string} [toolCallId] pairs the snapshot before a shell call with the check after it
+ * @property {'edit'|'shell'} [tool] pre-/post-tool-use: a file edit or a shell command
+ * @property {string} [path] the edited file, absolute or relative to `root`
+ * @property {string} [command] the shell command
+ * @property {string} [prompt] user-prompt-submit: what the user wrote
+ * @property {boolean} [retry] stop: the agent is already continuing because of an earlier stop
+ * @property {Map<string, any>} [loads] shared by the events of one payload (one patch): rules and baseline are read
+ *   once per root. A new payload gets a new map, so it sees changed rules.
+ */
+
+/** `load()` once per `input.loads` and key; every time without it. */
+function once(input, key, load) {
+  if (!input.loads) return load()
+  const k = `${input.root}\0${key}`
+  if (!input.loads.has(k)) input.loads.set(k, load())
+  return input.loads.get(k)
+}
+
+/**
+ * What a hook says. An empty object says nothing.
+ * @typedef {object} HookResult
+ * @property {'deny'|'ask'} [permission] pre-tool-use: refuse the call, or ask the user
+ * @property {boolean} [block] the agent must act on `reason` before going on
+ * @property {string} [reason] why, for `permission` or `block`
+ * @property {string} [context] user-prompt-submit: text added for the agent
+ * @property {string} [note] a message for the user that does not stop the agent
+ * @property {object} [log] a hook.log entry, with `root`
+ */
+
+/** Claude Code's project root: it sets CLAUDE_PROJECT_DIR for its hooks. */
+export function projectRoot(payload) {
+  return process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd()
 }
 
 export function relPath(root, file) {
@@ -56,62 +95,60 @@ export function relPath(root, file) {
   return rel.startsWith('../') || isAbsolute(rel) ? null : rel
 }
 
-const editedFile = input => {
-  const p = input.tool_input?.file_path ?? input.tool_input?.notebook_path
-  return typeof p === 'string' ? p : null
-}
+const editedFile = input => (typeof input.path === 'string' ? input.path : null)
 
 // Pairs the snapshot taken before a Bash call with the check after it.
-const bashId = input => input.tool_use_id ?? `${input.session_id}\0${input.tool_input?.command}`
+const bashId = input => input.toolCallId ?? `${input.session}\0${input.command}`
 
 const WORKFLOW = 'Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule\'s tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.'
 
+/** @param {HookInput} input @returns {Promise<HookResult>} */
 export async function postToolUse(input) {
-  const root = projectRoot(input)
-  if (input.tool_name === 'Bash') return postBash(root, input)
+  const root = input.root
+  if (input.tool === 'shell') return postBash(root, input)
   const file = relPath(root, editedFile(input))
   if (!file || !LINTABLE.has(extOf(file)) || file.startsWith('.lessons/') || !hasRules(root)) return ok()
   const { loadRules } = await engine(root, 'rules')
-  const rules = loadRules(root)
+  const rules = once(input, 'rules', () => loadRules(root))
   if (!rules.length) return ok()
   const { compareBaseline, lintFile, markOld, readBaseline } = await engine(root, 'scan')
-  const { fresh, frozen } = compareBaseline(lintFile(root, rules, file), readBaseline(root), [file])
+  const { fresh, frozen } = compareBaseline(lintFile(root, rules, file), once(input, 'baseline', () => readBaseline(root)), [file])
   markOld(root, rules, fresh)
-  const log = { root, session: input.session_id, file, flagged: ruleCounts(fresh.filter(v => !v.old)) }
-  if (!fresh.length) return { ...ok(), log }
-  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) }), log }
+  const log = { root, session: input.session, file, flagged: ruleCounts(fresh.filter(v => !v.old)) }
+  if (!fresh.length) return { log }
+  return { block: true, reason: report(fresh, rules, frozen), log }
 }
 
+/** @param {HookInput} input @returns {Promise<HookResult>} */
 export async function stop(input) {
-  if (input.stop_hook_active) return ok()
-  const root = projectRoot(input)
+  if (input.retry) return ok()
+  const root = input.root
   if (!hasRules(root)) return ok()
   // Checked before the ratchet below writes the baseline, which would otherwise build on an untrusted one.
   const untrusted = untrustedChanges(root)
   if (untrusted.length) {
-    return { log: { root, session: input.session_id, untrusted }, ...json({
-      decision: 'block',
+    return { log: { root, session: input.session, untrusted }, block: true,
       reason: `lesson-lint: ${untrusted.join(', ')} changed outside lesson-lint commands. If you changed ${untrusted.length > 1 ? 'them' : 'it'}, restore ${untrusted.length > 1 ? 'them' : 'it'} (\`git checkout -- <file>\`; delete a new file) and go through the draft workflow instead: ${WORKFLOW} If the user made the change, tell the user that lesson-lint flagged it.`,
-    }) }
+    }
   }
   const { loadRules } = await engine(root, 'rules')
   const rules = loadRules(root)
   if (!rules.length) return ok()
   // A rule that cannot run checks nothing. The agent may not fix it (rules are guarded), so the user hears about it,
   // once per session and without a block; its baseline stays, since scan() leaves it out of `active`.
-  const broken = brokenNote(root, input.session_id, rules)
+  const broken = brokenNote(root, input.session, rules)
   const { changedFiles, compareBaseline, markOld, readBaseline, scan, writeBaseline } = await engine(root, 'scan')
-  const turn = readTurn(root, input.session_id)
+  const turn = readTurn(root, input.session)
   const committed = new Set(committedFiles(root, turn).filter(f => LINTABLE.has(extOf(f))))
   const files = [...new Set([...changedFiles(root), ...committed])]
-  if (!files.length) markTurn(root, input.session_id, true)
-  if (!files.length) return broken ? { ...json({ systemMessage: broken }), log: { root, session: input.session_id, broken: true } } : ok()
+  if (!files.length) markTurn(root, input.session, true)
+  if (!files.length) return broken ? { note: broken, log: { root, session: input.session, broken: true } } : ok()
   const { violations, files: scanned, active } = scan(root, { files, rules })
   const baseline = readBaseline(root)
   const { fresh, frozen, stale } = compareBaseline(violations, baseline, scanned, active)
   // In a file committed this turn, HEAD already has the new match: the turn's first commit tells what is old.
   markOld(root, rules, fresh, file => committed.has(file) && turn.head || 'HEAD')
-  if (!fresh.length) markTurn(root, input.session_id, true)
+  if (!fresh.length) markTurn(root, input.session, true)
   // Ratchet: an old violation fixed in a changed file leaves the baseline, so it cannot come back unnoticed.
   for (const s of stale) baseline[s.rule][s.file] = s.keep
   if (stale.length) {
@@ -120,9 +157,9 @@ export async function stop(input) {
     const { formats, writeExports } = await engine(root, 'export')
     if (formats(root).length) writeExports(root)
   }
-  const log = { root, session: input.session_id, files: scanned.length, flagged: ruleCounts(fresh.filter(v => !v.old)), lowered: stale.length, ...(broken ? { broken: true } : {}) }
-  if (!fresh.length) return { ...(broken ? json({ systemMessage: broken }) : ok()), log }
-  return { ...json({ decision: 'block', reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree or in a commit made this turn, possibly through Bash.)' + (broken ? `\n${broken} Tell the user.` : '') }), log }
+  const log = { root, session: input.session, files: scanned.length, flagged: ruleCounts(fresh.filter(v => !v.old)), lowered: stale.length, ...(broken ? { broken: true } : {}) }
+  if (!fresh.length) return { ...(broken ? { note: broken } : {}), log }
+  return { block: true, reason: report(fresh, rules, frozen) + '\n(Checked at stop: these files changed in the working tree or in a commit made this turn, possibly through Bash.)' + (broken ? `\n${broken} Tell the user.` : ''), log }
 }
 
 /**
@@ -147,146 +184,54 @@ function postBash(root, input) {
   if (!hasRules(root)) return ok()
   const restored = restoreAfterBash(root, bashId(input))
   if (!restored.length) return ok()
-  return { log: { root, session: input.session_id, restored }, ...json({
-    decision: 'block',
+  return { log: { root, session: input.session, restored }, block: true,
     reason: `lesson-lint restored ${restored.join(', ')}: the command changed ${restored.length > 1 ? 'these files' : 'this file'}, and only lesson-lint commands may. ${WORKFLOW} Run a lesson-lint command on its own, not chained with other commands.`,
-  }) }
+  }
 }
 
+/** @param {HookInput} input @returns {HookResult} */
 export function preToolUse(input) {
-  const root = projectRoot(input)
-  if (input.tool_name === 'Bash') return preBash(root, input)
+  const root = input.root
+  if (input.tool === 'shell') return preBash(root, input)
   const file = relPath(root, editedFile(input))
   if (!file || !GUARDED.test(file)) return ok()
-  return { log: { root, session: input.session_id, file, denied: true }, ...json({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'deny',
-      permissionDecisionReason: `${file} is managed by lesson-lint. ${WORKFLOW}`,
-    },
-  }) }
+  return { log: { root, session: input.session, file, denied: true }, permission: 'deny', reason: `${file} is managed by lesson-lint. ${WORKFLOW}` }
 }
 
 function preBash(root, input) {
   if (!hasRules(root)) return ok()
   saveSnapshot(root, bashId(input))
-  if (!needsApproval(input.tool_input?.command)) return ok()
-  return { log: { root, session: input.session_id, asked: true }, ...json({
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision: 'ask',
-      permissionDecisionReason: 'lesson-lint: `add --baseline` freezes every current match of the rule, new ones included, and `add --update` replaces a rule. Approve only if you reviewed the matches or the rule change.',
-    },
-  }) }
-}
-
-// "don't use X", "use X instead of Y", "no X", "X is banned", "не используй X", "X запрещён", "вместо X".
-// Tuned on test/fixtures/corrections/tune.json and checked on heldout.json (scripts/eval-corrections.mjs).
-// CODE is a token that looks like code: `quoted`, a dotted or called name, a $/@ name, a path or camelCase.
-const CODE = String.raw`(?:\x60[^\x60\n]+\x60|[\w$@/-]*[.$@/(][\w$@/().-]*|[a-z]+[A-Z]\w*)`
-const CORRECTION = [
-  /\b(don'?t|do not|never|stop|avoid|no more|shouldn'?t|should not|must not|mustn'?t|can'?t|cannot)\s+(use|using|call|calling|import|importing|write|writing|add|adding|put|putting|leave|leaving|hardcode|hardcoding)\b/i,
-  /\bwe\s+(don'?t|do not|never)\s+(use|call|import|write|put)\b/i,
-  /\b(make|turn)\s+(this|that|it)\s+(into\s+)?a\s+(lint\s+)?rule\b|\blint rule\b/i,
-  /\b(use|prefer|import)\b[^.?!\n]{1,60}\b(instead of|rather than|not)\b/i,
-  /\binstead of\b[^.?!\n]{1,60}\b(use|call|import)\b/i,
-  /\bshould be\b[^.?!\n]{1,60}\bnot\b/i,
-  /\b(is|are)\s+(banned|forbidden|prohibited|not allowed)\b/i,
-  new RegExp(String.raw`(^|[.!\n]\s*)[Nn][Oo]\s+(more\s+)?${CODE}`),
-  /(не\s+(используй|используйте|пиши|пишите|вызывай|импортируй|импортируйте|добавляй|применяй|делай так)|никогда не|перестань|хватит\s+(использовать|писать|оставлять)|(сделай|оформи)\s+(это\s+)?(в\s+)?(lint-?|линт-?)?правил|вместо\s+\S+\s+(используй|пиши|бери)|(^|\s)используй\s[^.?!\n]{1,60}[,\s]а не\s)/i,
-  /(^|[\s(])(используй|используйте|пиши|пишите|бери|берите)\s[^?!\n]{1,60}\sвместо\s/i,
-  /(^|[\s,])(не|ни в коем случае не)\s+(надо|нужно|стоит|следует)\s+(использовать|импортировать|писать|вызывать|тащить|оставлять|добавлять|применять)/i,
-  /(^|\s)мы\s+(не|никогда не)\s+(используем|пишем|импортируем|вызываем|применяем)/i,
-  /(^|\s)(запрещ[её]н[аоы]?|запрещено|нельзя(?!\s+ли))(\s|[.!,]|$)/i,
-  /больше\s+(\S+\s+)?не\s+(делай|пиши|используй|оставляй|тащи|добавляй|вызывай)/i,
-  /долж(ен|на|но|ны)\s+быть\s[^?!\n]{1,60}\sа не\s/i,
-  /^\s*без\s+\S+\s*,?\s*(пожалуйста|плиз)\s*[.!]?\s*$/i,
-]
-
-/** Prompt text with fenced code, quoted logs and questions removed: only what the user says, not what they paste or ask. */
-function said(prompt) {
-  return String(prompt ?? '').slice(0, 4000)
-    .replace(/```[\s\S]*?(```|$)/g, '\n')
-    .split('\n').filter(l => !/^\s*(>|at\s|\w*(Error|Warning):)/.test(l)).join('\n')
-    .replace(/[^.!?\n]*\?+/g, '\n')
-}
-
-/**
- * Whether a user's prompt reads like a correction of how code is written. Questions, pasted code and
- * long pasted text do not count.
- * @param {string} prompt
- * @returns {boolean}
- */
-export function looksLikeCorrection(prompt) {
-  const raw = String(prompt ?? '')
-  if (!raw.trim() || raw.length > 1500) return false
-  const p = said(raw)
-  return CORRECTION.some(re => re.test(p))
-}
-
-// Words that are never what a correction is about.
-const COMMON = new Set('the this that these those here there with without from into for and but not you your our are was use using used import importing call calling write writing code file files always never instead rather please stop dont more all one new'.split(' '))
-
-/**
- * What a correction is about: code-looking tokens (`quoted`, dotted or called names, $/@ names, paths, camelCase),
- * Latin words in a non-Latin sentence, and the word after use/import/call/of. Lower-case, sorted.
- * @param {string} prompt
- * @returns {string[]}
- */
-export function correctionKeys(prompt) {
-  const p = String(prompt ?? '').replace(/```[\s\S]*?(```|$)/g, ' ').slice(0, 1500)
-  const keys = new Set()
-  const add = t => {
-    const k = t.toLowerCase().replace(/^[`'"(]+|[`'".,;:!?)]+$/g, '').replace(/\(\)$/, '')
-    if (k.length >= 2 && !COMMON.has(k) && /[a-z$@]/.test(k)) keys.add(k)
+  if (!needsApproval(input.command)) return ok()
+  return { log: { root, session: input.session, asked: true }, permission: 'ask',
+    reason: 'lesson-lint: `add --baseline` freezes every current match of the rule, new ones included, and `add --update` replaces a rule. Approve only if you reviewed the matches or the rule change.',
   }
-  for (const m of p.matchAll(/`([^`\n]+)`/g)) add(m[1])
-  for (const m of p.matchAll(/[\w$@/-]*[.$@/][\w$@/.-]*\w(\(\))?|\b[a-z]+[A-Z]\w*/g)) if (!/^\d|^\.\.?\/?$/.test(m[0])) add(m[0])
-  if (/\p{Script=Cyrillic}/u.test(p)) for (const m of p.matchAll(/(?<![\w.$@/-])[A-Za-z][\w-]{2,}(?![\w.$@/-])/g)) add(m[0])
-  for (const m of p.matchAll(/\b(?:use|using|import|importing|call|calling|of|from)\s+([A-Za-z_$][\w$.-]*)/gi)) add(m[1])
-  return [...keys].sort()
 }
 
-/** Corrections noticed in other sessions (from .lessons/hook.log) that share a key with `keys`, newest first. */
-function earlierCorrections(root, session, keys) {
+
+/** hook.log entries, skipping lines that are not JSON. */
+function logEntries(root) {
   let text = ''
   try { text = readFileSync(join(root, '.lessons', 'hook.log'), 'utf8') } catch { return [] }
-  const out = []
-  for (const line of text.split('\n')) {
-    let e
-    try { e = JSON.parse(line) } catch { continue }
-    if (e.hook !== 'user-prompt-submit' || !e.correction || !e.text || String(e.session) === String(session)) continue
-    const shared = (e.keys ?? []).filter(k => keys.includes(k))
-    if (shared.length) out.push({ at: e.at, text: e.text, shared })
-  }
-  return out.reverse()
+  return text.split('\n').flatMap(line => { try { return [JSON.parse(line)] } catch { return [] } })
 }
 
-/** Keys that no saved rule mentions (its id, message, lesson or pattern), read as plain text: no YAML parser here. */
-function uncovered(root, keys) {
+/** The saved rules as one lower-case text: no YAML parser here. */
+function rulesText(root) {
   const dir = join(root, '.lessons', 'rules')
-  let rules = ''
-  try { rules = readdirSync(dir).filter(f => /\.ya?ml$/.test(f)).map(f => readFileSync(join(dir, f), 'utf8')).join('\n').toLowerCase() } catch { /* no rules yet */ }
-  return keys.filter(k => !rules.includes(k))
+  try { return readdirSync(dir).filter(f => /\.ya?ml$/.test(f)).map(f => readFileSync(join(dir, f), 'utf8')).join('\n').toLowerCase() } catch { return '' }
 }
 
-const HINT = 'lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.'
-
+/** @param {HookInput} input @returns {HookResult} */
 export function userPromptSubmit(input) {
-  const root = projectRoot(input)
-  if (hasRules(root)) startTurn(root, input.session_id)
-  if (!looksLikeCorrection(input.prompt) || !existsSync(join(root, '.lessons'))) return ok()
-  const keys = correctionKeys(input.prompt)
-  const quote = s => JSON.stringify(String(s).replace(/\s+/g, ' ').trim().slice(0, 200))
+  const root = input.root
+  if (hasRules(root)) startTurn(root, input.session)
+  if (!existsSync(join(root, '.lessons'))) return ok()
+  const { correction, keys } = detectCorrection(input.prompt)
+  if (!correction) return ok()
   // The same mistake corrected in an earlier session, and no rule covers it yet: the strongest case for a rule.
-  const fresh = uncovered(root, keys)
-  const before = fresh.length ? earlierCorrections(root, input.session_id, fresh) : []
-  const repeat = before.length
-    ? ` The user corrected this in an earlier session too (${String(before[0].at ?? '').slice(0, 10)}): ${quote(before[0].text)}; now: ${quote(input.prompt)}. No saved rule mentions ${before[0].shared.map(k => `\`${k}\``).join(', ')}. Offer the lesson-to-rule skill with both quotes as evidence.`
-    : ''
-  return { log: { root, session: input.session_id, correction: true, text: String(input.prompt).slice(0, 300), keys, ...(before.length ? { repeat: true } : {}) }, ...json({
-    hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: HINT + repeat },
-  }) }
+  const fresh = uncoveredKeys(rulesText(root), keys)
+  const before = fresh.length ? earlierCorrections(logEntries(root), { agent: input.agent, session: input.session, keys: fresh }) : []
+  return { log: { root, session: input.session, correction: true, text: String(input.prompt).slice(0, 300), keys, ...(before.length ? { repeat: true } : {}) }, context: correctionHint(input.prompt, before[0]) }
 }
 
 /** `frozen`: matches the baseline covers; those in a file with a new violation of the same rule are listed as old. */
@@ -316,7 +261,6 @@ function ruleCounts(vs) {
   return c
 }
 
-const ok = () => ({ stdout: '', code: 0 })
-const json = o => ({ stdout: JSON.stringify(o), code: 0 })
+const ok = () => ({})
 
 export const HOOKS = { 'post-tool-use': postToolUse, 'pre-tool-use': preToolUse, 'stop': stop, 'user-prompt-submit': userPromptSubmit }

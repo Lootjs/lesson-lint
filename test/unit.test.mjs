@@ -157,6 +157,55 @@ test('stats: a catch is fixed when a later edit of the file in the session no lo
   assert.equal(s.hookMs.median, 200)
 })
 
+test('LL-28: stats matches a catch and its fix by agent, session, file and rule; old entries are an unknown agent', async () => {
+  const { summarize } = await import('../src/stats.mjs')
+  const e = (agent, file, flagged) => ({ hook: 'post-tool-use', ...(agent ? { agent } : {}), session: 's1', file, flagged })
+  const open = entries => summarize(entries).rules.find(r => r.rule === 'no-log')
+  const caught = e('codex', 'a.ts', { 'no-log': 1 })
+  // Another agent with the same session id: not a fix.
+  assert.deepEqual([open([caught, e('antigravity', 'a.ts', {})]).fixed, open([caught, e('antigravity', 'a.ts', {})]).open], [0, 1])
+  const s = open([caught, e('antigravity', 'a.ts', {}), e('codex', 'a.ts', {})])
+  assert.deepEqual([s.caught, s.fixed, s.open], [1, 1, 0])
+  // A legacy entry without an agent matches legacy entries only.
+  const legacy = e(null, 'a.ts', { 'no-log': 1 })
+  assert.deepEqual([open([legacy, e('codex', 'a.ts', {})]).fixed, open([legacy, e(null, 'a.ts', {})]).fixed], [0, 1])
+  // `src/a|b.ts` is a valid POSIX path: the key must not split it into an extra rule.
+  const piped = summarize([e('codex', 'src/a|b.ts', { 'no-log': 1 }), e('antigravity', 'src/a|b.ts', {}), e('codex', 'src/a|b.ts', {})])
+  assert.deepEqual(piped.rules.map(r => [r.rule, r.caught, r.fixed, r.open]), [['no-log', 1, 1, 0]])
+
+  // Per-agent counts add up to the rule's totals.
+  const mixed = summarize([
+    caught, e('claude', 'b.ts', { 'no-log': 2 }), legacy, e('codex', 'a.ts', {}),
+    { hook: 'stop', agent: 'claude', session: 's1', flagged: { 'no-log': 1 } }, { hook: 'stop', session: 's9', flagged: { 'no-log': 1 } },
+  ]).rules[0]
+  assert.deepEqual(Object.keys(mixed.agents).sort(), ['claude', 'codex', 'unknown'])
+  for (const f of ['caught', 'fixed', 'open', 'atStop']) {
+    assert.equal(Object.values(mixed.agents).reduce((a, x) => a + x[f], 0), mixed[f], f)
+  }
+  assert.deepEqual(mixed.agents.codex, { caught: 1, fixed: 1, open: 0, atStop: 0 })
+  assert.deepEqual(mixed.agents.unknown, { caught: 1, fixed: 0, open: 1, atStop: 1 })
+})
+
+test('LL-28: a rotated log with malformed and legacy lines keeps the agent on new entries', async () => {
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { logHook, readLog, summarize } = await import('../src/stats.mjs')
+  const root = mkdtempSync(join(tmpdir(), 'll28-'))
+  try {
+    mkdirSync(join(root, '.lessons'))
+    const old = JSON.stringify({ hook: 'post-tool-use', session: 's1', file: 'a.ts', flagged: { 'no-log': 1 }, pad: 'x'.repeat(200) })
+    writeFileSync(join(root, '.lessons', 'hook.log'), `${old}\n{not json\n`.repeat(5000))
+    logHook(root, { hook: 'post-tool-use', agent: 'codex', session: 's1', file: 'a.ts', flagged: {} })
+    const log = readLog(root)
+    assert.ok(log.length < 5000, 'rotated')
+    assert.equal(log.at(-1).agent, 'codex')
+    assert.ok(log.slice(0, -1).every(l => !l.agent))
+    // The codex edit does not fix the legacy catch.
+    const s = summarize(log).rules[0]
+    assert.deepEqual([s.caught, s.fixed, s.open], [1, 0, 1])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 test('candidates: on a synthetic CLAUDE.md, code-shape directives are rules and process ones are not', async () => {
   const { candidates } = await import('../src/candidates.mjs')
   const root = new URL('./fixtures/sample/', import.meta.url)
@@ -424,10 +473,88 @@ test('LL-15: auditRules finds quiet, worked-around, stuck and unexplained rules'
   // stuck has no catch either, but was added long ago: quiet too.
   assert.deepEqual(kinds, { 'old-quiet': ['quiet'], 'new-quiet': [], ignored: ['worked around'], fine: [], stuck: ['quiet', 'stuck'], 'no-why': ['no reason'], 'note-why': [] })
   assert.equal(a.rules.find(r => r.id === 'old-quiet').lastCaught, at('07-01'))
+  // LL-28: entries that name no agent are `unknown`; named agents get their own counts, which add up to the totals.
+  assert.deepEqual(a.rules.find(r => r.id === 'ignored').agents, { unknown: { caught: 4, fixed: 1 } })
+  const byAgent = auditRules({
+    rules, now, days: 90, baselineNow: {}, baselineThen: null,
+    log: [{ ...edit('11-20', 's7', 'e.ts', { fine: 1 }), agent: 'codex' }, { ...edit('11-20', 's7', 'e.ts', {}), agent: 'codex' },
+      { ...edit('11-21', 's7', 'e.ts', { fine: 1 }), agent: 'antigravity' }],
+  }).rules.find(r => r.id === 'fine')
+  assert.deepEqual([byAgent.caught, byAgent.fixed, byAgent.agents], [2, 1, { codex: { caught: 1, fixed: 1 }, antigravity: { caught: 1, fixed: 0 } }])
 
   // A log younger than the window says nothing about quiet rules; no baseline history says nothing about stuck ones.
   const young = auditRules({ rules, log: log.slice(3), now, days: 90, baselineNow: { stuck: { 'x.ts': ['a'] } }, baselineThen: null })
   assert.ok(young.rules.every(r => !r.findings.some(f => /^(quiet|stuck)/.test(f))))
+})
+
+test('LL-29: the detector gives the recorded answer and keys for every labelled prompt', async () => {
+  const { detectCorrection, looksLikeCorrection, correctionKeys } = await import('../src/corrections.mjs')
+  // Recorded before detection moved out of hooks.mjs. Only a change meant to alter detection (LL-31) updates it.
+  const snapshot = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'corrections', 'detector-snapshot.json'), 'utf8'))
+  for (const [set, rows] of Object.entries(snapshot)) {
+    const texts = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'corrections', set), 'utf8')).map(d => d.text)
+    assert.deepEqual(rows.map(r => r[0]), texts, `${set} changed: record the snapshot again`)
+    for (const [text, correction, keys] of rows) {
+      assert.deepEqual([looksLikeCorrection(text), correctionKeys(text)], [correction, keys], text)
+      assert.deepEqual(detectCorrection(text), { correction, keys: correction ? keys : [] }, text)
+    }
+  }
+})
+
+test('LL-31: more corrections in both languages, and the near misses that mention the same things stay quiet', async () => {
+  const { looksLikeCorrection } = await import('../src/corrections.mjs')
+  const corrections = [
+    "don't rely on window.location here", 'Prefer `type` over `interface`', 'always `import type`, never a plain import for types',
+    'again with console.log...', 'never export useState setters from hooks', 'никаких console.log в проде', 'никаких `as any`',
+    'сколько можно — никаких default export',
+  ]
+  const ordinary = [
+    // the same verbs about process, not code
+    "don't commit yet", 'never commit on friday', 'never ship on fridays', "don't throw it away, keep the draft",
+    'ok, stop relying on me for reviews', 'prefer the staging env over prod for now', 'again with the flaky test',
+    // questions, pasted code and requests that mention the same APIs
+    'Should I prefer cn() over clsx?', 'do we always use t() and never raw strings?', 'again with useEffect?',
+    'посмотри лог:\n```\nnever commit .only\n```', 'fix the bug where we always call fetch() and never cache',
+    'никаких проблем, всё работает', 'никаких изменений в API пока', 'никаких any? а где тогда типы взять',
+  ]
+  for (const t of corrections) assert.equal(looksLikeCorrection(t), true, t)
+  for (const t of ordinary) assert.equal(looksLikeCorrection(t), false, t)
+})
+
+test('LL-29: history, rule coverage and the hint are separate pure functions', async () => {
+  const { correctionHint, earlierCorrections, uncoveredKeys } = await import('../src/corrections.mjs')
+  const c = (session, text, keys, agent) => ({ hook: 'user-prompt-submit', correction: true, session, text, keys, at: '2026-12-01T10:00:00Z', ...(agent ? { agent } : {}) })
+  const log = [c('s1', 'no console.log', ['console.log'], 'claude'), { hook: 'stop' }, c('s2', 'stop using axios', ['axios']), c('s3', 'never console.log', ['console.log'], 'codex')]
+  const now = { agent: 'claude', session: 's1', keys: ['console.log'] }
+  assert.deepEqual(earlierCorrections(log, now).map(e => e.text), ['never console.log'])
+  assert.deepEqual(earlierCorrections(log, { ...now, agent: 'codex', session: 's1' }).map(e => e.text), ['never console.log', 'no console.log'])
+  // A legacy entry with the same id is never another session.
+  assert.deepEqual(earlierCorrections(log, { agent: 'codex', session: 's2', keys: ['axios'] }), [])
+
+  assert.deepEqual(uncoveredKeys('id: no-console-log\nrule:\n  pattern: console.log($$$)\n', ['console.log', 'axios']), ['axios'])
+
+  assert.doesNotMatch(correctionHint('no axios'), /earlier session/)
+  const hint = correctionHint('no axios\n here', { at: '2026-12-01T10:00:00Z', text: 'stop using axios', shared: ['axios'] })
+  assert.match(hint, /^lesson-lint: this message may correct/)
+  assert.match(hint, /earlier session too \(2026-12-01\): "stop using axios"; now: "no axios here"\. No saved rule mentions `axios`\./)
+})
+
+test('hooks and adapters import nothing outside Node and their own modules statically', () => {
+  // As a Claude Code plugin there is no node_modules: napi and yaml are reached only through engine().
+  const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
+  const seen = new Set(), todo = ['hooks.mjs', 'agents.mjs']
+  while (todo.length) {
+    const file = todo.pop()
+    if (seen.has(file)) continue
+    seen.add(file)
+    const text = readFileSync(join(src, file), 'utf8')
+    for (const m of text.matchAll(/^(?:import|export)\s[^'"]*?from\s+'([^']+)'/gm)) {
+      if (m[1].startsWith('node:')) continue
+      assert.match(m[1], /^\.\/[\w-]+\.mjs$/, `${file} imports ${m[1]} statically`)
+      todo.push(m[1].slice(2))
+    }
+  }
+  assert.deepEqual([...seen].sort(), ['agents.mjs', 'corrections.mjs', 'files.mjs', 'guard.mjs', 'hooks.mjs', 'turn.mjs'])
 })
 
 test('LL-13: correctionKeys', async () => {

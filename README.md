@@ -190,6 +190,11 @@ jobs:
   target branch first, or a rule added there since is reported as missing.
 - A rule counts as still checking something while it matches one file, so moving only some of the files is not reported.
 
+To use another project's rule, rebuild it as a draft (the rule plus `tests:` from its test file, without
+`metadata.added` and `metadata.source`), read its message and `files` against this project, then `try` and `add`
+without `--source`. Stop when `try` says `no-files`. The [study](docs/2026-12-20-sharing-rules.md) has the recipe and
+what it misses.
+
 ## Next to ESLint and Prettier
 
 lesson-lint replaces neither. Prettier formats code, ESLint catches general mistakes, and lesson-lint holds the
@@ -281,6 +286,11 @@ After `add`, the generated files are rewritten. Rules with no selector, and Html
 eslint-suppressions.json  generated entries lessons/*: the baseline for ESLint
 ```
 
+Each `hook.log` line names the agent that ran the hook (`agent`). A finding counts as fixed only after a clean edit of
+the same file by the same agent in the same session. In `stats --json`, each rule has `agents`: its `caught`, `fixed`,
+`open` and `atStop` counts per agent, which add up to the rule's totals. `audit --json` gives `caught` and `fixed` per
+agent the same way. Lines written before the log named the agent count as `unknown`.
+
 The rules are plain ast-grep YAML, and the exported plugin has no dependencies, so you can drop lesson-lint and keep either.
 
 ## Languages
@@ -333,6 +343,9 @@ npm test                                   # node --test: unit, e2e (temporary g
 node bin/lesson-lint.mjs --help            # run the CLI from the checkout
 node scripts/eval-candidates.mjs set.json  # precision/recall of `candidates` on a labelled set
 node scripts/eval-corrections.mjs test/fixtures/corrections/heldout-2.json  # missed corrections / unwanted hints
+node scripts/eval-corrections.mjs --detector old/corrections.mjs set.json   # the same set with another detector
+node scripts/bench-patch-hook.mjs          # hook time for 1-, 2- and 20-file Codex patches
+node scripts/study-sharing-rules.mjs       # the LL-30 study: one rule copied into four projects
 ```
 
 CI runs the tests on Linux, Windows and macOS with Node 20 and 22. Contributor and agent notes are in

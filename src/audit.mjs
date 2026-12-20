@@ -34,7 +34,8 @@ function firstCommit(root, file) {
 /**
  * Pure part of `audit`: findings per rule from the rules, the hook log summary and two baselines.
  * @param {{rules: object[], log: object[], baselineNow: object, baselineThen: object|null, now: Date, days: number, addedOf?: (r: object) => string|null}} input
- * @returns {{days: number, logSince: string|null, rules: {id: string, added: string|null, reason: string|null, caught: number, fixed: number, lastCaught: string|null, frozen: number, frozenThen: number|null, findings: string[]}[]}}
+ * `agents` splits a rule's caught and fixed counts by agent (`unknown` for log entries that name none).
+ * @returns {{days: number, logSince: string|null, rules: {id: string, added: string|null, reason: string|null, caught: number, fixed: number, agents: Object<string, {caught: number, fixed: number}>, lastCaught: string|null, frozen: number, frozenThen: number|null, findings: string[]}[]}}
  */
 export function auditRules({ rules, log, baselineNow, baselineThen, now, days, addedOf = () => null }) {
   const since = new Date(now.getTime() - days * DAY)
@@ -61,7 +62,8 @@ export function auditRules({ rules, log, baselineNow, baselineThen, now, days, a
     if (s.caught >= MIN_CAUGHT && s.fixed / s.caught < 0.5) findings.push(`worked around: ${s.caught - s.fixed} of ${s.caught} catches were not fixed after the feedback; the message or the rule may be wrong`)
     if (frozen && frozenThen !== null && frozenThen > 0 && frozen >= frozenThen) findings.push(`stuck: ${frozen} frozen match(es), ${frozenThen} ${days} days ago; the old code is not being fixed`)
     if (!reason) findings.push('no reason: set metadata.reason (or note) so a later maintainer can tell whether the rule still applies')
-    out.push({ id: r.id, added: added ?? null, reason, caught: s.caught, fixed: s.fixed, lastCaught: last[r.id] ?? null, frozen, frozenThen, findings })
+    const agents = Object.fromEntries(Object.entries(s.agents ?? {}).map(([k, v]) => [k, { caught: v.caught, fixed: v.fixed }]))
+    out.push({ id: r.id, added: added ?? null, reason, caught: s.caught, fixed: s.fixed, agents, lastCaught: last[r.id] ?? null, frozen, frozenThen, findings })
   }
   return { days, logSince, rules: out }
 }

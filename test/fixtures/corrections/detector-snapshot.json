@@ -1,0 +1,694 @@
+{
+ "tune.json": [
+  [
+   "don't use console.log here, use the logger",
+   true,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "Never import from the barrel",
+   true,
+   []
+  ],
+  [
+   "use $fetch instead of axios",
+   true,
+   [
+    "$fetch",
+    "axios"
+   ]
+  ],
+  [
+   "Stop using any in these types",
+   true,
+   [
+    "any"
+   ]
+  ],
+  [
+   "не используй axios напрямую, бери сервис",
+   true,
+   [
+    "axios"
+   ]
+  ],
+  [
+   "вместо moment используй dayjs",
+   true,
+   [
+    "dayjs",
+    "moment"
+   ]
+  ],
+  [
+   "используй NuxtLinkLocale, а не NuxtLink",
+   true,
+   [
+    "nuxtlink",
+    "nuxtlinklocale"
+   ]
+  ],
+  [
+   "make this a lint rule so it sticks",
+   true,
+   []
+  ],
+  [
+   "хватит оставлять console.log, сделай это правилом",
+   true,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "no `var`, ever",
+   true,
+   [
+    "var"
+   ]
+  ],
+  [
+   "No more jQuery.ajax calls",
+   true,
+   [
+    "jquery.ajax"
+   ]
+  ],
+  [
+   "document.write is forbidden in this codebase",
+   true,
+   [
+    "document.write"
+   ]
+  ],
+  [
+   "We never call process.exit in library code",
+   true,
+   [
+    "process.exit"
+   ]
+  ],
+  [
+   "you must not import server code from the client",
+   true,
+   [
+    "server"
+   ]
+  ],
+  [
+   "it should be dayjs(), not new Date()",
+   true,
+   []
+  ],
+  [
+   "Пиши clsx вместо ручной склейки классов",
+   true,
+   [
+    "clsx"
+   ]
+  ],
+  [
+   "eval у нас запрещено",
+   true,
+   [
+    "eval"
+   ]
+  ],
+  [
+   "Не нужно вызывать useRoute в сторах",
+   true,
+   [
+    "useroute"
+   ]
+  ],
+  [
+   "мы не пишем классовые компоненты",
+   true,
+   []
+  ],
+  [
+   "больше не оставляй debugger в коде",
+   true,
+   [
+    "debugger"
+   ]
+  ],
+  [
+   "тут должно быть import type, а не import",
+   true,
+   [
+    "type"
+   ]
+  ],
+  [
+   "Без lodash, пожалуйста",
+   true,
+   [
+    "lodash"
+   ]
+  ],
+  [
+   "setTimeout в тестах нельзя, используй fake timers",
+   true,
+   [
+    "fake",
+    "settimeout",
+    "timers"
+   ]
+  ],
+  [
+   "add a button to the header",
+   false,
+   []
+  ],
+  [
+   "how do I use the logger?",
+   false,
+   []
+  ],
+  [
+   "почему тест падает?",
+   false,
+   []
+  ],
+  [
+   "fix the failing test in cart.spec.ts",
+   false,
+   [
+    "cart.spec.ts"
+   ]
+  ],
+  [
+   "сделай страницу профиля",
+   false,
+   []
+  ],
+  [
+   "should we use zod instead of yup here?",
+   false,
+   [
+    "yup",
+    "zod"
+   ]
+  ],
+  [
+   "Лучше использовать zod вместо yup?",
+   false,
+   [
+    "yup",
+    "zod"
+   ]
+  ],
+  [
+   "the log says:\n```\nWarning: don't use findDOMNode, it is deprecated\n```\nfix it",
+   false,
+   []
+  ],
+  [
+   "no, revert that",
+   false,
+   []
+  ],
+  [
+   "No, that's fine",
+   false,
+   []
+  ],
+  [
+   "нет, оставь как было",
+   false,
+   []
+  ],
+  [
+   "don't forget the migration",
+   false,
+   []
+  ],
+  [
+   "Never mind the lint warnings for now",
+   false,
+   []
+  ],
+  [
+   "stop the watcher and rebuild",
+   false,
+   []
+  ],
+  [
+   "почему eval запрещён?",
+   false,
+   [
+    "eval"
+   ]
+  ],
+  [
+   "без понятия, посмотри сам",
+   false,
+   []
+  ]
+ ],
+ "heldout.json": [
+  [
+   "Используй logger.info вместо console.log",
+   true,
+   [
+    "console.log",
+    "logger.info"
+   ]
+  ],
+  [
+   "У нас console.log запрещён",
+   true,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "no console.log",
+   true,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "No more moment.js, we're on date-fns now",
+   true,
+   [
+    "moment.js"
+   ]
+  ],
+  [
+   "we don't use default exports in this repo",
+   true,
+   [
+    "default"
+   ]
+  ],
+  [
+   "axios is banned here, go through apiClient",
+   true,
+   [
+    "apiclient"
+   ]
+  ],
+  [
+   "please stop importing lodash, use the native methods",
+   true,
+   [
+    "lodash"
+   ]
+  ],
+  [
+   "Replace fetch with $fetch everywhere, we never call fetch directly",
+   true,
+   [
+    "$fetch",
+    "fetch"
+   ]
+  ],
+  [
+   "that's wrong, it should be useI18n() and not $t in setup",
+   true,
+   [
+    "$t",
+    "usei18n"
+   ]
+  ],
+  [
+   "you shouldn't use any here",
+   true,
+   [
+    "any"
+   ]
+  ],
+  [
+   "Don't put business logic in components",
+   true,
+   []
+  ],
+  [
+   "Мы не используем enum, только union-типы",
+   true,
+   [
+    "enum",
+    "union-"
+   ]
+  ],
+  [
+   "Не надо импортировать из @/components/index, импортируй напрямую из файла",
+   true,
+   [
+    "@/components/index"
+   ]
+  ],
+  [
+   "console.log в продакшн-коде нельзя",
+   true,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "Без any, пожалуйста",
+   true,
+   [
+    "any"
+   ]
+  ],
+  [
+   "запрещено использовать innerHTML",
+   true,
+   [
+    "innerhtml"
+   ]
+  ],
+  [
+   "опять console.log оставил. убери и больше так не делай",
+   true,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "Здесь должен быть useFetch, а не $fetch",
+   true,
+   [
+    "$fetch",
+    "usefetch"
+   ]
+  ],
+  [
+   "замени lodash на нативные методы и больше его не тащи",
+   true,
+   [
+    "lodash"
+   ]
+  ],
+  [
+   "не надо писать as any",
+   true,
+   [
+    "any"
+   ]
+  ],
+  [
+   "can we use dayjs instead of moment?",
+   false,
+   [
+    "dayjs",
+    "moment"
+   ]
+  ],
+  [
+   "is console.log banned in this repo?",
+   false,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "Можно ли использовать axios вместо $fetch?",
+   false,
+   [
+    "$fetch",
+    "axios"
+   ]
+  ],
+  [
+   "зачем тут console.log?",
+   false,
+   [
+    "console.log"
+   ]
+  ],
+  [
+   "here's the error I get:\n```\nError: Do not use console.log (no-console)\n    at src/app.ts:3:1\n```",
+   false,
+   []
+  ],
+  [
+   "look at this snippet\n```ts\n// don't use this helper, it is deprecated\nexport const old = () => {}\n```\nwhat does it do?",
+   false,
+   []
+  ],
+  [
+   "add logging to the checkout flow",
+   false,
+   []
+  ],
+  [
+   "run the tests",
+   false,
+   []
+  ],
+  [
+   "Сделай рефакторинг модуля корзины",
+   false,
+   []
+  ],
+  [
+   "добавь логирование в оплату",
+   false,
+   []
+  ],
+  [
+   "no, I meant the other file",
+   false,
+   []
+  ],
+  [
+   "No worries, continue",
+   false,
+   []
+  ],
+  [
+   "нет, не тот компонент, а соседний",
+   false,
+   []
+  ],
+  [
+   "don't forget to update the README",
+   false,
+   []
+  ],
+  [
+   "Не забудь закоммитить",
+   false,
+   []
+  ],
+  [
+   "stop the dev server",
+   false,
+   []
+  ],
+  [
+   "the build is broken, axios throws a 401",
+   false,
+   []
+  ],
+  [
+   "Нельзя ли сделать это быстрее?",
+   false,
+   []
+  ],
+  [
+   "Never mind, I'll do it myself",
+   false,
+   []
+  ],
+  [
+   "what's the difference between useFetch and $fetch?",
+   false,
+   [
+    "$fetch",
+    "usefetch"
+   ]
+  ]
+ ],
+ "heldout-2.json": [
+  [
+   "Prefer `cn()` over template strings for class names",
+   true,
+   [
+    "cn("
+   ]
+  ],
+  [
+   "don't reach for useEffect to sync state",
+   true,
+   [
+    "useeffect"
+   ]
+  ],
+  [
+   "We do not use relative imports across packages",
+   true,
+   [
+    "relative"
+   ]
+  ],
+  [
+   "Using Date.now() in components is not allowed, inject the clock",
+   true,
+   [
+    "date.now",
+    "date.now("
+   ]
+  ],
+  [
+   "no `!` non-null assertions please",
+   true,
+   []
+  ],
+  [
+   "Ugh, again with require(). ESM only.",
+   true,
+   []
+  ],
+  [
+   "please never commit .only in tests",
+   true,
+   [
+    ".only"
+   ]
+  ],
+  [
+   "it's always t('key'), never hardcoded strings in templates",
+   true,
+   []
+  ],
+  [
+   "Используйте Result вместо throw в сервисах",
+   true,
+   [
+    "result",
+    "throw"
+   ]
+  ],
+  [
+   "не вызывай fetch напрямую из компонентов",
+   true,
+   [
+    "fetch"
+   ]
+  ],
+  [
+   "у нас нельзя импортировать из ../../shared, только через алиас @shared",
+   true,
+   [
+    "../../shared",
+    "@shared"
+   ]
+  ],
+  [
+   "моки через vi.mock запрещены, используем msw",
+   true,
+   [
+    "msw",
+    "vi.mock"
+   ]
+  ],
+  [
+   "Не стоит использовать Object.assign для стейта",
+   true,
+   [
+    "object.assign"
+   ]
+  ],
+  [
+   "сколько раз говорить — никаких any",
+   true,
+   [
+    "any"
+   ]
+  ],
+  [
+   "здесь должна быть проверка через zod, а не ручной if",
+   true,
+   [
+    "zod"
+   ]
+  ],
+  [
+   "Do we prefer cn() or clsx here?",
+   false,
+   []
+  ],
+  [
+   "why is require() failing in this file",
+   false,
+   []
+  ],
+  [
+   "No tests yet, write them",
+   false,
+   []
+  ],
+  [
+   "no luck, still failing",
+   false,
+   []
+  ],
+  [
+   "remove the unused imports",
+   false,
+   []
+  ],
+  [
+   "Тесты не проходят, посмотри",
+   false,
+   []
+  ],
+  [
+   "нельзя ли ускорить сборку",
+   false,
+   []
+  ],
+  [
+   "не работает кнопка оплаты",
+   false,
+   []
+  ],
+  [
+   "посмотри лог:\n```\nTypeError: Cannot use 'in' operator\n```",
+   false,
+   []
+  ],
+  [
+   "Never had this bug before, weird",
+   false,
+   []
+  ],
+  [
+   "мы не успеваем к релизу, давай урежем scope",
+   false,
+   [
+    "scope"
+   ]
+  ],
+  [
+   "stop, wait for my review",
+   false,
+   []
+  ],
+  [
+   "вместо этого сделай сначала API",
+   false,
+   [
+    "api"
+   ]
+  ],
+  [
+   "Use the staging env for this",
+   false,
+   []
+  ],
+  [
+   "don't push yet",
+   false,
+   []
+  ]
+ ]
+}

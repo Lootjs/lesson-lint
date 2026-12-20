@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import YAML from 'yaml'
 import { inScope } from './glob.mjs'
-import { LANGS, normLang, sourcesFor } from './files.mjs'
+import { DIR, LANGS, normLang, sourcesFor } from './files.mjs'
 
 // Rules are ast-grep YAML rules (https://ast-grep.github.io/reference/yaml.html), so `ast-grep scan -c .lessons/sgconfig.yml`
 // runs them too. Our additions live under `metadata`, which ast-grep ignores:
@@ -16,7 +16,7 @@ import { LANGS, normLang, sourcesFor } from './files.mjs'
 //   metadata.reason     why the rule exists, for a later maintainer (`note` works too)
 //   metadata.added      YYYY-MM-DD, set by `add`; `audit` uses it to tell a quiet rule from a new one
 
-export const DIR = '.lessons'
+export { DIR } from './files.mjs'
 export const SEVERITIES = ['error', 'warning', 'info', 'hint', 'off']
 const RULE_KEYS = new Set(['id', 'language', 'rule', 'constraints', 'utils', 'message', 'note', 'severity', 'files', 'ignores', 'metadata', 'url', 'fix', 'transform', 'labels', 'rewriters'])
 

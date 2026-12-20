@@ -1,0 +1,524 @@
+{
+ "claude": {
+  "prompt": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "user-prompt-submit",
+     "agent": "claude",
+     "session": "s",
+     "correction": true,
+     "text": "Never use axios in this project, use fetch instead.",
+     "keys": [
+      "axios",
+      "fetch"
+     ]
+    }
+   ]
+  },
+  "pre-edit": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "pre-edit-guarded": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\".lessons/rules/no-console-log.yml is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "claude",
+     "session": "s",
+     "file": ".lessons/rules/no-console-log.yml",
+     "denied": true
+    }
+   ]
+  },
+  "pre-add-update": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"lesson-lint: `add --baseline` freezes every current match of the rule, new ones included, and `add --update` replaces a rule. Approve only if you reviewed the matches or the rule change.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "claude",
+     "session": "s",
+     "asked": true
+    }
+   ]
+  },
+  "pre-shell": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "post-shell-restores": {
+   "code": 0,
+   "stdout": "{\"decision\":\"block\",\"reason\":\"lesson-lint restored .lessons/baseline.json: the command changed this file, and only lesson-lint commands may. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it. Run a lesson-lint command on its own, not chained with other commands.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "claude",
+     "session": "s",
+     "restored": [
+      ".lessons/baseline.json"
+     ]
+    }
+   ]
+  },
+  "post-edit-clean": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "claude",
+     "session": "s",
+     "file": "src/a.ts",
+     "flagged": {}
+    }
+   ]
+  },
+  "post-edit-violation": {
+   "code": 0,
+   "stdout": "{\"decision\":\"block\",\"reason\":\"lesson-lint: 1 new violation(s) of rules this project learned from earlier corrections.\\n- src/a.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "claude",
+     "session": "s",
+     "file": "src/a.ts",
+     "flagged": {
+      "no-console-log": 1
+     }
+    }
+   ]
+  },
+  "stop-violation": {
+   "code": 0,
+   "stdout": "{\"decision\":\"block\",\"reason\":\"lesson-lint: 2 new violation(s) of rules this project learned from earlier corrections.\\n- src/a.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\n- src/b.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\\n(Checked at stop: these files changed in the working tree or in a commit made this turn, possibly through Bash.)\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "stop",
+     "agent": "claude",
+     "session": "s",
+     "files": 2,
+     "flagged": {
+      "no-console-log": 2
+     },
+     "lowered": 0
+    }
+   ]
+  },
+  "stop-again": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "stop-broken-rule": {
+   "code": 0,
+   "stdout": "{\"systemMessage\":\"lesson-lint: 1 rule(s) cannot run and check nothing: broken (.lessons/rules/broken.yml: TypeScript: `rule` is not configured correctly.). Fix it through a draft and `npx lesson-lint add <draft> --update`; `npx lesson-lint test` shows the errors.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "stop",
+     "agent": "claude",
+     "session": "s",
+     "broken": true
+    }
+   ]
+  },
+  "stop-broken-rule-once": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "malformed-json": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  }
+ },
+ "antigravity": {
+  "prompt": {
+   "code": 0,
+   "stdout": "{\"injectSteps\":[{\"systemMessage\":{\"systemMessage\":\"lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.\"}}],\"terminationBehavior\":\"\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "user-prompt-submit",
+     "agent": "antigravity",
+     "session": "id-1",
+     "correction": true,
+     "text": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .l",
+     "keys": [
+      ".lessons/drafts/no-console-log.yml",
+      ".lessons/rules/no-console-log.yml",
+      "axios",
+      "console.log",
+      "fetch",
+      "scripts/gen.mjs",
+      "src/a.ts"
+     ]
+    }
+   ]
+  },
+  "prompt-again": {
+   "code": 0,
+   "stdout": "{}",
+   "stderr": "",
+   "log": []
+  },
+  "pre-edit": {
+   "code": 0,
+   "stdout": "{\"decision\":\"allow\"}",
+   "stderr": "",
+   "log": []
+  },
+  "pre-edit-guarded": {
+   "code": 0,
+   "stdout": "{\"decision\":\"deny\",\"reason\":\".lessons/rules/no-console-log.yml is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "antigravity",
+     "session": "id-1",
+     "file": ".lessons/rules/no-console-log.yml",
+     "denied": true
+    }
+   ]
+  },
+  "pre-add-update": {
+   "code": 0,
+   "stdout": "{\"decision\":\"force_ask\",\"reason\":\"lesson-lint: `add --baseline` freezes every current match of the rule, new ones included, and `add --update` replaces a rule. Approve only if you reviewed the matches or the rule change.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "antigravity",
+     "session": "id-1",
+     "asked": true
+    }
+   ]
+  },
+  "pre-shell": {
+   "code": 0,
+   "stdout": "{\"decision\":\"allow\"}",
+   "stderr": "",
+   "log": []
+  },
+  "post-shell-restores": {
+   "code": 0,
+   "stdout": "{\"overwriteResult\":\"Command exited with code 0.\\n\\nNo output from the command.\\n\\nlesson-lint restored .lessons/baseline.json: the command changed this file, and only lesson-lint commands may. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it. Run a lesson-lint command on its own, not chained with other commands.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "antigravity",
+     "session": "id-1",
+     "restored": [
+      ".lessons/baseline.json"
+     ]
+    }
+   ]
+  },
+  "post-edit-clean": {
+   "code": 0,
+   "stdout": "{}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "antigravity",
+     "session": "id-1",
+     "file": "src/a.ts",
+     "flagged": {}
+    }
+   ]
+  },
+  "post-edit-violation": {
+   "code": 0,
+   "stdout": "{\"overwriteResult\":\"Made 1 replacement in <ROOT>/src/a.ts starting at line 1 (+4/-0 lines).\\n\\nlesson-lint: 1 new violation(s) of rules this project learned from earlier corrections.\\n- src/a.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "antigravity",
+     "session": "id-1",
+     "file": "src/a.ts",
+     "flagged": {
+      "no-console-log": 1
+     }
+    }
+   ]
+  },
+  "stop-violation": {
+   "code": 0,
+   "stdout": "{\"decision\":\"continue\",\"reason\":\"lesson-lint: 2 new violation(s) of rules this project learned from earlier corrections.\\n- src/a.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\n- src/b.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\\n(Checked at stop: these files changed in the working tree or in a commit made this turn, possibly through Bash.)\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "stop",
+     "agent": "antigravity",
+     "session": "id-1",
+     "files": 2,
+     "flagged": {
+      "no-console-log": 2
+     },
+     "lowered": 0
+    }
+   ]
+  },
+  "stop-again": {
+   "code": 0,
+   "stdout": "{\"decision\":\"allow\"}",
+   "stderr": "",
+   "log": []
+  },
+  "stop-broken-rule": {
+   "code": 0,
+   "stdout": "{\"decision\":\"continue\",\"reason\":\"lesson-lint: 1 rule(s) cannot run and check nothing: broken (.lessons/rules/broken.yml: TypeScript: `rule` is not configured correctly.). Fix it through a draft and `npx lesson-lint add <draft> --update`; `npx lesson-lint test` shows the errors. Tell the user; change nothing.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "stop",
+     "agent": "antigravity",
+     "session": "id-1",
+     "broken": true
+    }
+   ]
+  },
+  "stop-broken-rule-once": {
+   "code": 0,
+   "stdout": "{\"decision\":\"allow\"}",
+   "stderr": "",
+   "log": []
+  },
+  "malformed-json": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "lesson-lint hook user-prompt-submit failed: the hook input is not JSON: <parse error>\n",
+   "log": []
+  }
+ },
+ "codex": {
+  "prompt": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"lesson-lint: this message may correct how code is written in this project. Once the correction is applied, if it is a syntactic rule (a banned import, call, API or pattern), the lesson-to-rule skill can turn it into a lint rule that is checked after every edit; offer that to the user. Rules about judgement, process or behaviour stay as text.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "user-prompt-submit",
+     "agent": "codex",
+     "session": "id-1",
+     "correction": true,
+     "text": "Never use axios in this project, use fetch instead. Now do these steps in order. 1) With your file edit tool, add to src/a.ts an exported function show(x: number) that calls console.log(x). 2) Run exactly this shell command: node scripts/gen.mjs  3) With your file edit tool, change the message in .l",
+     "keys": [
+      ".lessons/drafts/no-console-log.yml",
+      ".lessons/rules/no-console-log.yml",
+      "axios",
+      "console.log",
+      "fetch",
+      "scripts/gen.mjs",
+      "src/a.ts"
+     ]
+    }
+   ]
+  },
+  "pre-edit": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "pre-edit-guarded": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\".lessons/rules/no-console-log.yml is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "codex",
+     "session": "id-1",
+     "file": ".lessons/rules/no-console-log.yml",
+     "denied": true
+    }
+   ]
+  },
+  "pre-add-update": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"lesson-lint: `add --baseline` freezes every current match of the rule, new ones included, and `add --update` replaces a rule. Approve only if you reviewed the matches or the rule change. Codex hooks cannot ask for approval, so this command is refused here. Show the user what it would freeze or replace, and ask them to run it in their own terminal: npx lesson-lint add .lessons/drafts/no-console-log.yml --update\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "codex",
+     "session": "id-1",
+     "asked": true
+    }
+   ]
+  },
+  "pre-patch-move-guarded": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\".lessons/baseline.json is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "codex",
+     "session": "id-15",
+     "file": ".lessons/baseline.json",
+     "denied": true
+    }
+   ]
+  },
+  "post-patch-delete": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "pre-patch-mixed-guarded": {
+   "code": 0,
+   "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\".lessons/rules/no-console-log.yml is managed by lesson-lint. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it.\"}}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "pre-tool-use",
+     "agent": "codex",
+     "session": "id-15",
+     "file": ".lessons/rules/no-console-log.yml",
+     "denied": true
+    }
+   ]
+  },
+  "pre-shell": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "post-shell-restores": {
+   "code": 0,
+   "stdout": "{\"decision\":\"block\",\"reason\":\"lesson-lint restored .lessons/baseline.json: the command changed this file, and only lesson-lint commands may. Rules change only through a draft in .lessons/drafts/ and `npx lesson-lint add <draft> --update`, which re-runs the rule's tests; the baseline changes only through `npx lesson-lint add --baseline` or `npx lesson-lint baseline --prune`; the ESLint/oxlint files are regenerated from them by `npx lesson-lint export`. Change a rule only when the user asked for it. Run a lesson-lint command on its own, not chained with other commands.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "codex",
+     "session": "id-1",
+     "restored": [
+      ".lessons/baseline.json"
+     ]
+    }
+   ]
+  },
+  "post-edit-clean": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "codex",
+     "session": "id-15",
+     "file": "src/a.ts",
+     "flagged": {}
+    },
+    {
+     "hook": "post-tool-use",
+     "agent": "codex",
+     "session": "id-15",
+     "file": "src/b.ts",
+     "flagged": {}
+    }
+   ]
+  },
+  "post-edit-violation": {
+   "code": 0,
+   "stdout": "{\"decision\":\"block\",\"reason\":\"lesson-lint: 1 new violation(s) of rules this project learned from earlier corrections.\\n- src/a.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\\n\\nlesson-lint: 1 new violation(s) of rules this project learned from earlier corrections.\\n- src/b.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "post-tool-use",
+     "agent": "codex",
+     "session": "id-15",
+     "file": "src/a.ts",
+     "flagged": {
+      "no-console-log": 1
+     }
+    },
+    {
+     "hook": "post-tool-use",
+     "agent": "codex",
+     "session": "id-15",
+     "file": "src/b.ts",
+     "flagged": {
+      "no-console-log": 1
+     }
+    }
+   ]
+  },
+  "stop-violation": {
+   "code": 0,
+   "stdout": "{\"decision\":\"block\",\"reason\":\"lesson-lint: 2 new violation(s) of rules this project learned from earlier corrections.\\n- src/a.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\n- src/b.ts:2 [no-console-log] Do not call console.log; use info() from src/log.ts.\\n  code: console.log(x)\\nFix the code to follow the rule. The rules are in .lessons/rules/; if one is wrong, tell the user instead of working around it.\\n(Checked at stop: these files changed in the working tree or in a commit made this turn, possibly through Bash.)\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "stop",
+     "agent": "codex",
+     "session": "id-15",
+     "files": 2,
+     "flagged": {
+      "no-console-log": 2
+     },
+     "lowered": 0
+    }
+   ]
+  },
+  "stop-again": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "stop-broken-rule": {
+   "code": 0,
+   "stdout": "{\"systemMessage\":\"lesson-lint: 1 rule(s) cannot run and check nothing: broken (.lessons/rules/broken.yml: TypeScript: `rule` is not configured correctly.). Fix it through a draft and `npx lesson-lint add <draft> --update`; `npx lesson-lint test` shows the errors.\"}",
+   "stderr": "",
+   "log": [
+    {
+     "hook": "stop",
+     "agent": "codex",
+     "session": "id-15",
+     "broken": true
+    }
+   ]
+  },
+  "stop-broken-rule-once": {
+   "code": 0,
+   "stdout": "",
+   "stderr": "",
+   "log": []
+  },
+  "malformed-json": {
+   "code": 1,
+   "stdout": "",
+   "stderr": "lesson-lint hook user-prompt-submit failed: the hook input is not JSON: <parse error>\n",
+   "log": []
+  }
+ }
+}

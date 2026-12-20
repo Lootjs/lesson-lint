@@ -1,18 +1,31 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { HOOKS, projectRoot } from './hooks.mjs'
 
-// Adapters for agents whose hooks do not speak Claude Code's JSON. `hook <event> --agent <name>` turns the agent's
-// payload into the input hooks.mjs reads (one per edited file), runs the same hook, and turns the result into what
-// the agent understands. Payload shapes were recorded from real sessions: test/fixtures/agents/.
+// The registry of agents, Claude Code included: one definition per agent holds both how `init` installs its hooks and
+// skill (`install`) and how `hook <event> [--agent <name>]` talks to it (`root`, `inputs`, `output`). The adapter turns
+// the agent's payload into HookInput events for hooks.mjs (one per edited file), merges their HookResults once, and
+// renders the merged result in the agent's format. Payload shapes were recorded from real sessions:
+// test/fixtures/agents/. `limits` says what the agent cannot do; README repeats it.
 //
-// Like hooks.mjs, this module must not import the lint engine statically.
-//
-// What an agent cannot do:
-//   antigravity  has no message shown only to the user, so a rule that cannot run is reported by continuing the agent
-//                once per session and asking it to tell the user.
-//   codex        hooks cannot ask for approval (`permissionDecision: ask` lets the call through), so `add --baseline`
-//                and `add --update` are refused and the user is asked to run them.
+// Like hooks.mjs, this module must not import the lint engine statically, nor init.mjs.
+
+/** `"$(git rev-parse --show-toplevel)/<root>/..."`: sh and PowerShell both expand it. Null outside git. */
+function fromGitRoot(root, rel) {
+  try {
+    const prefix = execFileSync('git', ['rev-parse', '--show-prefix'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return `"$(git rev-parse --show-toplevel)/${prefix}${rel}"`
+  } catch { return null }
+}
+
+// [agent's event name, tool matcher or null, lesson-lint hook]
+const CLAUDE_EVENTS = matcher => [
+  ['PostToolUse', matcher, 'post-tool-use'],
+  ['PreToolUse', matcher, 'pre-tool-use'],
+  ['Stop', null, 'stop'],
+  ['UserPromptSubmit', null, 'user-prompt-submit'],
+]
 
 /** The nearest directory with .lessons/ at or above one of `dirs`, not looking past a git root; else the first of `dirs`. */
 export function findRoot(dirs) {
@@ -44,16 +57,66 @@ export function patchFiles(patch) {
   return [...files].map(([path, gone]) => ({ path, gone }))
 }
 
-const ANTIGRAVITY_TOOLS = { edit_file: 'Edit', write_file: 'Write', run_command: 'Bash' }
+/** Fields of a payload in Claude Code's shape (Codex uses it too), as HookInput fields without root and agent. */
+function claudeFields(p) {
+  const tool = p.tool_name === 'Bash' ? 'shell' : p.tool_name ? 'edit' : undefined
+  const path = p.tool_input?.file_path ?? p.tool_input?.notebook_path
+  return {
+    session: p.session_id, toolCallId: p.tool_use_id, tool,
+    ...(tool === 'edit' && typeof path === 'string' ? { path } : {}),
+    ...(tool === 'shell' ? { command: p.tool_input?.command } : {}),
+    prompt: p.prompt, retry: p.stop_hook_active === true,
+  }
+}
+
+/** A merged result in Claude Code's hook JSON; Codex reads the same, except that it cannot ask. Null says nothing. */
+function claudeOutput(event, r) {
+  if (r.permission) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: r.permission, permissionDecisionReason: r.reason } }
+  if (r.block) return { decision: 'block', reason: r.reason }
+  if (r.context) return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: r.context } }
+  return r.note ? { systemMessage: r.note } : null
+}
+
+const claude = {
+  default: true,
+  install: {
+    file: '.claude/settings.json', skills: '.claude/skills', events: CLAUDE_EVENTS('Edit|Write|MultiEdit|Bash'), notes: [],
+    // Claude Code sets $CLAUDE_PROJECT_DIR for its hooks.
+    local: rel => `"$CLAUDE_PROJECT_DIR"/${rel}`,
+  },
+  limits: [],
+  root: p => projectRoot(p),
+  inputs: (event, p) => [claudeFields(p)],
+  output: claudeOutput,
+}
+
+const ANTIGRAVITY_TOOLS = { edit_file: 'edit', write_file: 'edit', run_command: 'shell' }
 
 const antigravity = {
+  install: {
+    // Antigravity keeps hooks in named groups and lists the handlers of events without a matcher directly.
+    file: '.agents/hooks.json', skills: '.agents/skills', group: 'lesson-lint', flat: true,
+    events: [
+      ['PostToolUse', 'edit_file|write_file|run_command', 'post-tool-use'],
+      ['PreToolUse', 'edit_file|write_file|run_command', 'pre-tool-use'],
+      ['Stop', null, 'stop'],
+      ['PreInvocation', null, 'user-prompt-submit'],
+    ],
+    notes: ['antigravity: hooks run only in a trusted workspace; /hooks lists them'],
+    // Hooks run in <project>/.agents.
+    local: rel => `../${rel}`,
+  },
+  limits: [
+    'no message shown only to the user, so a rule that cannot run is reported by continuing the agent once per session and asking it to tell the user',
+    'when another hook refuses a call or continues the agent first, the hooks after it are skipped; a skipped stop check runs at the next turn\'s stop',
+  ],
   // Hooks run in <project>/.agents, and `cwd` can be empty.
   root: p => findRoot([p.cwd, ...(Array.isArray(p.workspacePaths) ? p.workspacePaths : []), process.cwd()]),
   inputs(event, p) {
-    const base = { session_id: p.conversationId }
+    const base = { session: p.conversationId }
     if (event === 'stop') {
       // Cancelled, failed and out-of-budget runs are not the agent saying it is done.
-      return p.terminationReason === 'NO_TOOL_CALL' ? [{ ...base, stop_hook_active: p.continuationActive === true }] : []
+      return p.terminationReason === 'NO_TOOL_CALL' ? [{ ...base, retry: p.continuationActive === true }] : []
     }
     if (event === 'user-prompt-submit') {
       // PreInvocation fires before every model call of a turn, with the same lastUserInput.
@@ -63,10 +126,10 @@ const antigravity = {
     if (!name) throw new Error('the payload has no toolCall.name')
     const tool = ANTIGRAVITY_TOOLS[name]
     if (!tool) return []
-    const arg = tool === 'Bash' ? args?.CommandLine : args?.Path
-    if (typeof arg !== 'string') throw new Error(`${name} has no ${tool === 'Bash' ? 'CommandLine' : 'Path'}`)
-    if (event === 'post-tool-use' && tool !== 'Bash' && p.error) return [] // the edit failed: nothing changed
-    return [{ ...base, tool_use_id: id, tool_name: tool, tool_input: tool === 'Bash' ? { command: arg } : { file_path: arg } }]
+    const arg = tool === 'shell' ? args?.CommandLine : args?.Path
+    if (typeof arg !== 'string') throw new Error(`${name} has no ${tool === 'shell' ? 'CommandLine' : 'Path'}`)
+    if (event === 'post-tool-use' && tool !== 'shell' && p.error) return [] // the edit failed: nothing changed
+    return [{ ...base, toolCallId: id, tool, ...(tool === 'shell' ? { command: arg } : { path: arg }) }]
   },
   output(event, r, p) {
     if (event === 'pre-tool-use') {
@@ -82,49 +145,66 @@ const antigravity = {
 }
 
 const codex = {
+  install: {
+    file: '.codex/hooks.json', skills: '.agents/skills', events: CLAUDE_EVENTS('apply_patch|Bash'),
+    notes: ['codex: hooks run only in a trusted project and after you approve them: open /hooks in Codex (again after each change of these hooks)'],
+    // Codex runs hooks where the session started, which may be a subdirectory.
+    local: (rel, root) => fromGitRoot(root, rel),
+  },
+  limits: ['hooks cannot ask for approval (`permissionDecision: ask` lets the call through), so `add --baseline` and `add --update` are refused and the user is asked to run them'],
   // The session may have started in a subdirectory.
   root: p => findRoot([p.cwd, process.cwd()]),
   inputs(event, p) {
-    if (p.tool_name !== 'apply_patch' || !event.endsWith('tool-use')) return [p]
+    if (p.tool_name !== 'apply_patch' || !event.endsWith('tool-use')) return [claudeFields(p)]
     const files = patchFiles(p.tool_input?.command)
     if (!files.length) throw new Error('no file found in the apply_patch input')
     return files.filter(f => event === 'pre-tool-use' || !f.gone)
-      .map(f => ({ ...p, tool_name: 'Edit', tool_input: { file_path: resolve(p.cwd || '.', f.path) } }))
+      .map(f => ({ ...claudeFields(p), tool: 'edit', command: undefined, path: resolve(p.cwd || '.', f.path) }))
   },
   output(event, r, p) {
-    if (r.permission) {
-      const reason = r.permission === 'ask'
-        ? `${r.reason} Codex hooks cannot ask for approval, so this command is refused here. Show the user what it would freeze or replace, and ask them to run it in their own terminal: ${p.tool_input?.command}`
-        : r.reason
-      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }
+    if (r.permission === 'ask') {
+      return claudeOutput(event, { permission: 'deny', reason: `${r.reason} Codex hooks cannot ask for approval, so this command is refused here. Show the user what it would freeze or replace, and ask them to run it in their own terminal: ${p.tool_input?.command}` })
     }
-    if (r.block) return { decision: 'block', reason: r.reason }
-    if (r.context) return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: r.context } }
-    return r.note ? { systemMessage: r.note } : null
+    return claudeOutput(event, r)
   },
 }
 
-const ADAPTERS = { antigravity, codex }
+const ADAPTERS = { claude, antigravity, codex }
 
-export const AGENTS = ['claude', ...Object.keys(ADAPTERS)]
+/** Every agent lesson-lint supports, the default first. `init --agent` and `hook --agent` accept these. */
+export const AGENTS = Object.keys(ADAPTERS)
 
-/** What the hook results say, in no agent's format. Several results come from one patch that edits several files. */
-function merge(results) {
-  const said = results.filter(r => r.stdout).map(r => JSON.parse(r.stdout))
-  const permissions = said.map(o => o.hookSpecificOutput).filter(h => h?.permissionDecision)
-  const blocks = said.filter(o => o.decision === 'block')
+/**
+ * One agent's definition: `install` (hook file, skill directory, events, notes, `local(rel, root)` for the command path
+ * when lesson-lint is installed in the project), `limits`, and the adapter (`root`, `inputs`, `output`).
+ * @param {string} agent one of AGENTS
+ */
+export function agentDef(agent) {
+  if (!Object.hasOwn(ADAPTERS, agent)) throw new Error(`unknown agent ${agent}; one of ${AGENTS.join(', ')}`)
+  return ADAPTERS[agent]
+}
+
+/**
+ * The HookResults of one payload as one result. Several come from one patch that edits several files: a deny wins over
+ * an ask, reasons keep their order (permissions first), and the first context and note are kept.
+ * @param {import('./hooks.mjs').HookResult[]} results
+ * @returns {import('./hooks.mjs').HookResult}
+ */
+export function merge(results) {
+  const permissions = results.filter(r => r.permission)
+  const blocks = results.filter(r => r.block)
   return {
-    permission: permissions.find(h => h.permissionDecision === 'deny')?.permissionDecision ?? permissions[0]?.permissionDecision,
+    permission: permissions.find(r => r.permission === 'deny')?.permission ?? permissions[0]?.permission,
     block: blocks.length > 0,
-    reason: [...permissions.map(h => h.permissionDecisionReason), ...blocks.map(o => o.reason)].join('\n\n'),
-    context: said.map(o => o.hookSpecificOutput?.additionalContext).find(Boolean),
-    note: said.map(o => o.systemMessage).find(Boolean),
+    reason: [...permissions, ...blocks].map(r => r.reason).join('\n\n'),
+    context: results.map(r => r.context).find(Boolean),
+    note: results.map(r => r.note).find(Boolean),
   }
 }
 
 /** The project root a hook payload belongs to. */
 export function hookRoot(agent, payload) {
-  return agent === 'claude' ? projectRoot(payload) : ADAPTERS[agent].root(payload)
+  return ADAPTERS[agent].root(payload)
 }
 
 /**
@@ -136,19 +216,15 @@ export function hookRoot(agent, payload) {
  */
 export async function runHook(agent, event, payload) {
   const results = [], logs = []
-  const run = async input => {
+  const adapter = ADAPTERS[agent]
+  const root = adapter.root(payload)
+  const loads = new Map()
+  for (const input of adapter.inputs(event, payload)) {
     const t0 = performance.now()
-    const r = await HOOKS[event](input)
+    const r = await HOOKS[event]({ ...input, root, agent, loads })
     results.push(r)
     if (r.log) logs.push({ ...r.log, ms: Math.round(performance.now() - t0) })
   }
-  if (agent === 'claude') {
-    await run(payload)
-    return { stdout: results[0].stdout, code: results[0].code, logs }
-  }
-  const adapter = ADAPTERS[agent]
-  const root = adapter.root(payload)
-  for (const input of adapter.inputs(event, payload)) await run({ ...input, root })
   const out = adapter.output(event, merge(results), payload)
   return { stdout: out ? JSON.stringify(out) : '', code: 0, logs }
 }

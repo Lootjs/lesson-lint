@@ -712,6 +712,33 @@ test('LL-13: a correction repeated in a later session, in other words or another
   }
 })
 
+test('LL-28: hook.log names the agent, and a repeat across sessions is told by agent and session id', () => {
+  const dir = project({ 'src/a.ts': 'x()\n', '.lessons/rules/.keep': '' })
+  const ask = (session, prompt, agent = 'claude') => {
+    const r = cli(dir, ['hook', 'user-prompt-submit', ...(agent === 'claude' ? [] : ['--agent', agent])], { session_id: session, prompt, cwd: dir })
+    return r.out ? JSON.parse(r.out).hookSpecificOutput.additionalContext : ''
+  }
+  const logFile = join(dir, '.lessons', 'hook.log')
+  try {
+    assert.doesNotMatch(ask('s1', "don't use console.log here"), /earlier session/)
+    // The same agent and session id: not a repeat.
+    assert.doesNotMatch(ask('s1', 'no console.log, I said'), /earlier session/)
+    // Another agent with the same session id is another session.
+    assert.match(ask('s1', 'Never call console.log', 'codex'), /earlier session too.*no console\.log, I said/)
+    const log = readFileSync(logFile, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    assert.deepEqual(log.map(e => e.agent), ['claude', 'claude', 'codex'])
+
+    // An entry from before the log named the agent may be this very session: never quoted for the same id.
+    const legacy = JSON.stringify({ hook: 'user-prompt-submit', session: 's2', correction: true, text: 'stop using axios', keys: ['axios'] }) + '\n'
+    writeFileSync(logFile, legacy)
+    assert.match(ask('s3', 'Never import axios directly'), /earlier session too.*stop using axios/)
+    writeFileSync(logFile, legacy)
+    assert.doesNotMatch(ask('s2', 'Never import axios directly'), /earlier session/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('LL-14: examples reads a fix commit; its examples make a draft that passes try', () => {
   const dir = project({ 'src/api.ts': "import axios from 'axios'\nexport const get = (u: string) => axios.get(u)\n" })
   try {

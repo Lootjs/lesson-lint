@@ -83,8 +83,8 @@ async function main() {
 
   if (cmd === 'hook') {
     const { HOOKS } = await import('../src/hooks.mjs')
-    const { AGENTS, hookRoot, runHook } = await import('../src/agents.mjs')
-    const agent = values.agent ?? 'claude'
+    const { AGENTS, agentDef, hookRoot, runHook } = await import('../src/agents.mjs')
+    const agent = values.agent ?? AGENTS.find(a => agentDef(a).default)
     // Exit 1, not 2: Claude Code and Codex read 2 as a block.
     if (!AGENTS.includes(agent)) fail(`unknown agent ${agent}; one of ${AGENTS.join(', ')}`, 1)
     if (!HOOKS[positionals[0]]) fail(`unknown hook ${positionals[0]}; one of ${Object.keys(HOOKS).join(', ')}`)
@@ -93,14 +93,14 @@ async function main() {
     try {
       try { input = JSON.parse(text || '{}') } catch (e) {
         // Claude Code: treat as empty. An adapter cannot: an agent that changed its format would look like a clean check.
-        if (agent !== 'claude') throw new Error(`the hook input is not JSON: ${e.message}`)
+        if (!agentDef(agent).default) throw new Error(`the hook input is not JSON: ${e.message}`)
       }
       // The stop hook may lower the baseline.
       if (positionals[0] === 'stop') await trustWrites(hookRoot(agent, input))
       const r = await runHook(agent, positionals[0], input)
       if (r.logs.length) {
         const { logHook } = await import('../src/stats.mjs')
-        for (const log of r.logs) logHook(log.root, { hook: positionals[0], ...log, root: undefined })
+        for (const log of r.logs) logHook(log.root, { hook: positionals[0], agent, ...log, root: undefined })
       }
       if (r.stdout) process.stdout.write(r.stdout)
       process.exit(r.code)
@@ -115,7 +115,7 @@ async function main() {
     const { init } = await import('../src/init.mjs')
     let done
     try {
-      done = init(root, { force: values.force, hooks: !values['no-hooks'], plugin: values.plugin, agents: splitList(values.agent ?? 'claude') })
+      done = init(root, { force: values.force, hooks: !values['no-hooks'], plugin: values.plugin, agents: values.agent === undefined ? undefined : splitList(values.agent) })
     } catch (e) { fail(e.message) }
     if (values.export != null) {
       const { setFormats, writeExports } = await import('../src/export.mjs')

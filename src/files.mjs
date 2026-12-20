@@ -2,6 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { lstatSync, readdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
+/** The project's lesson-lint directory. Here, not in rules.mjs, so modules that must not load napi can import it. */
+export const DIR = '.lessons'
+
 // Which files a rule of each ast-grep language reads. `.vue` files are split into blocks:
 // `<script>` / `<script setup>` go to TypeScript, Tsx or JavaScript by their `lang`; the whole file goes to Html.
 export const LANG_EXT = {

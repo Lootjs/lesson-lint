@@ -1,56 +1,26 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DIR } from './rules.mjs'
-import { toPosix } from './files.mjs'
+import { DIR, toPosix } from './files.mjs'
+import { AGENTS, agentDef } from './agents.mjs'
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BIN = join(PKG_ROOT, 'bin', 'lesson-lint.mjs')
 
-// Where each agent reads its hooks and skills, and the events that lesson-lint uses there. Antigravity keeps hooks in
-// named groups and lists the handlers of events without a matcher directly.
-const CLAUDE_EVENTS = matcher => [
-  ['PostToolUse', matcher, 'post-tool-use'],
-  ['PreToolUse', matcher, 'pre-tool-use'],
-  ['Stop', null, 'stop'],
-  ['UserPromptSubmit', null, 'user-prompt-submit'],
-]
-const SETUP = {
-  claude: { file: '.claude/settings.json', skills: '.claude/skills', events: CLAUDE_EVENTS('Edit|Write|MultiEdit|Bash') },
-  codex: { file: '.codex/hooks.json', skills: '.agents/skills', events: CLAUDE_EVENTS('apply_patch|Bash') },
-  antigravity: {
-    file: '.agents/hooks.json', skills: '.agents/skills', group: 'lesson-lint', flat: true,
-    events: [
-      ['PostToolUse', 'edit_file|write_file|run_command', 'post-tool-use'],
-      ['PreToolUse', 'edit_file|write_file|run_command', 'pre-tool-use'],
-      ['Stop', null, 'stop'],
-      ['PreInvocation', null, 'user-prompt-submit'],
-    ],
-  },
-}
+// Where each agent reads its hooks and skills, and the events lesson-lint uses there, come from the registry in
+// agents.mjs; this module only merges them into the agent's files.
 
 const installedIn = root => toPosix(relative(root, BIN)).startsWith('node_modules/')
-
-/** `"$(git rev-parse --show-toplevel)/<root>/..."`: sh and PowerShell both expand it. Null outside git. */
-function fromGitRoot(root, rel) {
-  try {
-    const prefix = execFileSync('git', ['rev-parse', '--show-prefix'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-    return `"$(git rev-parse --show-toplevel)/${prefix}${rel}"`
-  } catch { return null }
-}
 
 /**
  * The hook command. When lesson-lint is installed in the project, the path is relative to it, so the file can be
  * committed: Claude Code has $CLAUDE_PROJECT_DIR, Antigravity runs hooks in .agents/, and Codex runs them where the
  * session started. Otherwise the path is absolute.
  */
-export function hookCommand(root, event, agent = 'claude') {
-  const rel = toPosix(relative(root, BIN))
-  const local = !installedIn(root) ? null
-    : agent === 'claude' ? `"$CLAUDE_PROJECT_DIR"/${rel}`
-      : agent === 'antigravity' ? `../${rel}` : fromGitRoot(root, rel)
-  return `node ${local ?? `"${toPosix(BIN)}"`} hook ${event}${agent === 'claude' ? '' : ` --agent ${agent}`}`
+export function hookCommand(root, event, agent = AGENTS.find(a => agentDef(a).default)) {
+  const def = agentDef(agent)
+  const local = installedIn(root) ? def.install.local(toPosix(relative(root, BIN)), root) : null
+  return `node ${local ?? `"${toPosix(BIN)}"`} hook ${event}${def.default ? '' : ` --agent ${agent}`}`
 }
 
 /** How the agent should run the CLI here: `npx lesson-lint` only works when the package is installed in the project. */
@@ -67,7 +37,7 @@ const isObject = x => Boolean(x) && typeof x === 'object' && !Array.isArray(x)
 
 /** Add lesson-lint's hooks to the agent's hook file, keeping every other hook. Returns lines for the user. */
 function writeHooks(root, agent) {
-  const { file, events, group, flat } = SETUP[agent]
+  const { file, events, group, flat, notes } = agentDef(agent).install
   const p = join(root, file)
   const text = existsSync(p) ? readFileSync(p, 'utf8').replace(/^\uFEFF/, '') : ''
   let settings = {}
@@ -98,9 +68,7 @@ function writeHooks(root, agent) {
     mkdirSync(dirname(p), { recursive: true })
     const json = JSON.stringify(settings, null, 2) + '\n'
     writeFileSync(p, text.includes('\r\n') ? json.replaceAll('\n', '\r\n') : json)
-    done.push(`added or updated ${added} hook(s) in ${file}`)
-    if (agent === 'codex') done.push('codex: hooks run only in a trusted project and after you approve them: open /hooks in Codex (again after each change of these hooks)')
-    if (agent === 'antigravity') done.push('antigravity: hooks run only in a trusted workspace; /hooks lists them')
+    done.push(`added or updated ${added} hook(s) in ${file}`, ...notes)
   }
   if (wrappers.length) done.push(`${file} also runs lesson-lint through your own command, so each check runs twice; remove it: ${[...new Set(wrappers)].join(', ')}`)
   return done
@@ -115,9 +83,9 @@ function writeHooks(root, agent) {
  *   plugin brings the skill and hooks, so nothing is written for Claude Code
  * @returns {string[]} what was done, one line each
  */
-export function init(root, { force = false, hooks = true, plugin = false, agents = ['claude'] } = {}) {
-  const unknown = agents.filter(a => !Object.hasOwn(SETUP, a))
-  if (unknown.length || !agents.length) throw new Error(`unknown agent ${unknown.join(', ') || '(none)'}; --agent takes ${Object.keys(SETUP).join(', ')}`)
+export function init(root, { force = false, hooks = true, plugin = false, agents = AGENTS.filter(a => agentDef(a).default) } = {}) {
+  const unknown = agents.filter(a => !AGENTS.includes(a))
+  if (unknown.length || !agents.length) throw new Error(`unknown agent ${unknown.join(', ') || '(none)'}; --agent takes ${AGENTS.join(', ')}`)
   const done = []
   for (const d of ['rules', 'rule-tests', 'drafts']) mkdirSync(join(root, DIR, d), { recursive: true })
   const writeOnce = (rel, text) => {
@@ -132,7 +100,7 @@ export function init(root, { force = false, hooks = true, plugin = false, agents
   writeOnce(`${DIR}/.gitignore`, 'drafts/\nhook.log\n')
 
   const written = agents.filter(a => !(plugin && a === 'claude'))
-  for (const dir of new Set(written.map(a => SETUP[a].skills))) {
+  for (const dir of new Set(written.map(a => agentDef(a).install.skills))) {
     const rel = `${dir}/lesson-to-rule/SKILL.md`
     const skill = join(root, rel)
     if (!existsSync(skill) || force) {
