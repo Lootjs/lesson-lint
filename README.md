@@ -190,6 +190,33 @@ jobs:
   target branch first, or a rule added there since is reported as missing.
 - A rule counts as still checking something while it matches one file, so moving only some of the files is not reported.
 
+## Next to ESLint and Prettier
+
+lesson-lint replaces neither. Prettier formats code, ESLint catches general mistakes, and lesson-lint holds the
+rules of one project, made from corrections you gave the agent.
+
+- Prettier prints the whole file again: indentation, line width, quotes, commas. ast-grep matches syntax trees,
+  where whitespace and line breaks don't exist, and its `fix` replaces a match with text without laying the code
+  out again. Formatting stays with Prettier, Biome, oxfmt or dprint. For an agent, run the formatter in a
+  PostToolUse hook, so the agent never spends a turn on style.
+- ESLint rules can use types and scopes, and they come in plugins with autofixes. ast-grep rules see syntax only,
+  so rules such as `no-floating-promises` or `react-hooks/exhaustive-deps` can't be written as lessons.
+- `export` doesn't change that. An exported rule is the lesson's `metadata.selector` and a message: it reports
+  the nodes the selector finds, with no types, scope analysis or fix. It brings the project's own rules into the
+  editor and the lint step; ESLint stays the main linter.
+
+lesson-lint is worth adding when an agent writes much of the code and the project has conventions no plugin
+covers, such as "import `api/client`, not `axios`" or "no `fetch` in `components/**`":
+
+- the agent repeats a mistake you already corrected in an earlier session;
+- a custom ESLint rule or a `no-restricted-syntax` selector for each such convention costs more than it saves,
+  while the skill drafts the rule from the correction and tests it on examples;
+- the agent should hear about a violation right after the edit, while it is still on the task, not from CI;
+- the agent must not loosen a rule: the rule files are guarded, while an `eslint-disable` comment is one line;
+- the code already breaks the rule in many places: the baseline freezes them and only new violations are reported.
+
+It is not worth it when agents write little of the code, or when every convention you have is already an ESLint rule.
+
 ## ESLint and oxlint
 
 When the project already runs ESLint (a config at its root, eslint installed) and a draft's `metadata.selector`
