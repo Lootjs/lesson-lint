@@ -374,7 +374,8 @@ test('LL-12: rules and the baseline are guarded against shell commands', () => {
     // git checkout of an older rule
     r = bash('git checkout HEAD~1 -- .lessons/rules/no-console-log.yml', () => {
       execFileSync('git', ['checkout', 'HEAD~1', '--', '.lessons/rules/no-console-log.yml'], { cwd: dir })
-      assert.equal(readFileSync(RULE, 'utf8'), v1, 'the checkout happened')
+      // With core.autocrlf=true (GitHub's Windows runners) git checks the file out with CRLF.
+      assert.equal(readFileSync(RULE, 'utf8').replaceAll('\r\n', '\n'), v1, 'the checkout happened')
     })
     assert.equal(r.post.decision, 'block')
     assert.equal(readFileSync(RULE, 'utf8'), v2)
