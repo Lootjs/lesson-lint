@@ -35,7 +35,7 @@ export function reviewOf(review, m) {
  */
 export function tryDraft(root, path) {
   const { rule, tests, review } = readDraft(path)
-  const errors = validateRule(rule)
+  const errors = [...validateRule(rule), ...placeholders(rule)]
   const warnings = [...yamlWarnings(readFileSync(path, 'utf8')), ...shapeWarnings(rule)]
   if (errors.length) return { id: rule.id ?? null, verdict: 'fix-rule', errors, warnings, tests: null, project: null }
   const t = testRule(rule, tests)
@@ -112,6 +112,15 @@ export function eslintEntry(root, rule) {
     rules: { 'no-restricted-syntax': [level, { selector: rule.metadata.selector, message: diagnostic(rule) }] },
   }
   return { eslint: { config, entry, note: `The project runs ESLint (${config}), and this selector passed the draft's examples with its ESLint. Propose this entry for ${config} to the user instead of add: its editor and CI already run it. Add the object to an existing no-restricted-syntax list for the same files, since a second entry replaces the earlier one's options. Then run the project's ESLint on the files and check that the invalid code is reported. lesson-lint's hooks, stats and audit do not see rules in the ESLint config.` } }
+}
+
+/**
+ * Values of a recipe the project has not filled in yet, as errors: with them the rule runs but matches nothing, and
+ * `ready` would read as "the project is clean".
+ */
+export function placeholders(rule) {
+  const found = new Set(JSON.stringify(rule).match(/EDIT_ME\w*/g))
+  return [...found].map(p => `${p} is a placeholder: replace it with this project's value (the comment above it says which), or remove it`)
 }
 
 /** YAML traps that parse fine but change the value: ` #` in a plain scalar starts a comment. */

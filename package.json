@@ -35,6 +35,7 @@
     "bin",
     "src",
     "skills",
+    "recipes",
     "hooks",
     ".claude-plugin",
     "README.md",

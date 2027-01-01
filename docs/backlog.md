@@ -603,6 +603,23 @@ Update the coupling notes in AGENTS.md when code moves. Only actual agent sessio
   names the source project's paths and helpers. Recommendation: document the recipe (README, Teams) and add no command
   yet; LL-32 specifies one if copying becomes frequent. Hooks were not installed in the study projects.*
 
+- [x] **LL-33 — Take a ready-made rule with one command.** *P2.*
+  A recipe page (`docs/recipes/`) asks the reader to copy YAML into a draft by hand. Most recipes also need values from the
+  project: with its example hosts left in, the MSW recipe matches nothing and `try` says `ready`, which reads as "clean".
+
+  Acceptance criteria:
+  - `recipe` lists the rules in `recipes/`, which ship with the package: no network and no registry. `recipe <name>` writes
+    `.lessons/drafts/<name>.yml` and lists what to fill in. It writes only the draft, so the guard, the match review and the
+    approvals stay as they are. An existing draft is kept without `--force`; an unknown name, and a project without
+    `.lessons/`, are errors.
+  - While an `EDIT_ME` placeholder is left, `try` says `fix-rule` and `add` refuses. Filled in, the draft goes through
+    `try` and `add`.
+  - A test runs every recipe's examples and compares its YAML with its page.
+  - Help text, README, the skill and AGENTS.md list the command.
+
+  *Done 2027-01-01 with `msw-inline-response`, `no-raw-button` and `no-raw-button-vue`; tests in [test/recipes.test.mjs](../test/recipes.test.mjs).
+  Not done: a saved rule does not follow later changes of its recipe, and no live agent run has used the command.*
+
 - [ ] **LL-32 — Build a draft from another project's rule.** *P2, only on demand from LL-30.*
   LL-30's recipe merges `.lessons/rules/<id>.yml` and `.lessons/rule-tests/<id>-test.yml` by hand and drops
   `metadata.added` and `metadata.source`. Keeping `added` makes `audit` call a new rule quiet; keeping `source` names a

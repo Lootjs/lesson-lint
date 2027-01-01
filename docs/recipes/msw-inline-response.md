@@ -11,15 +11,22 @@ npm i -D lesson-lint
 npx lesson-lint init          # for other agents: --agent codex or --agent antigravity
 ```
 
-Save this as `.lessons/drafts/no-inline-external-response.yml` and change the two places marked `EDIT`:
+Then take the recipe as a draft and replace the `EDIT_ME` placeholders with your APIs. `try` and `add` refuse the draft
+until they are gone:
+
+```sh
+npx lesson-lint recipe msw-inline-response
+```
+
+The command is newer than 0.1.2. With that version, save this as `.lessons/drafts/msw-inline-response.yml` yourself:
 
 ```yaml
-id: no-inline-external-response
+id: msw-inline-response
 language: TypeScript
 message: Do not write an external API's response by hand in an MSW handler. Import a recorded response instead. If there is no recording, record one with a test account, or ask the user for access.
 # warning: the hooks still report it to the agent, but `lesson-lint scan` in CI does not fail on it.
 severity: warning
-# EDIT: where your tests and mocks live.
+# Where tests and mocks usually live; change it if yours are elsewhere.
 files: ['**/*.test.ts', '**/*.spec.ts', '**/*.e2e.ts', '**/test/**/*.ts', '**/tests/**/*.ts', '**/mocks/**/*.ts']
 # Not caught: a response in a variable (HttpResponse.json(user)), invented JSON in a fixture file, bodies with
 # calls or parameters, single-field bodies.
@@ -64,10 +71,12 @@ rule:
               field: arguments
               has:
                 nthChild: 1
-                # EDIT: add your external APIs, both the hosts and the constants that hold them.
-                # Keep the example entries, the tests below use them.
-                regex: 'https://(api\.example\.com|api\.stripe\.com)|\b(EXAMPLE_API_URL|STRIPE_API_URL)\b'
+                # Your external APIs: the hosts, such as api\.stripe\.com, and the constants that hold their URLs, such
+                # as STRIPE_API_URL, separated by |. Remove a placeholder you don't need, with its |. Keep the example
+                # entries: the tests below use them.
+                regex: 'https://(api\.example\.com|EDIT_ME_HOST)|\b(EXAMPLE_API_URL|EDIT_ME_CONSTANT)\b'
 metadata:
+  origin: lesson-lint recipe msw-inline-response
   languages: [Tsx, JavaScript]
   lesson: Do not invent the response of an external API in a test; take it from a recorded one.
   reason: The same model writes the code and the mock from one assumption, so the test passes while the real API call fails.
@@ -90,8 +99,8 @@ tests:
 Then check it on your project and save it:
 
 ```sh
-npx lesson-lint try .lessons/drafts/no-inline-external-response.yml   # lists every match in the project
-npx lesson-lint add .lessons/drafts/no-inline-external-response.yml
+npx lesson-lint try .lessons/drafts/msw-inline-response.yml   # lists every match in the project
+npx lesson-lint add .lessons/drafts/msw-inline-response.yml
 ```
 
 If your tests already have such responses, mark each match in the draft's `review:` section and run `add --baseline`.
