@@ -38,6 +38,10 @@ lesson-lint turns agent corrections into ast-grep rules that hooks in Claude Cod
   `npx lesson-lint …`.
 - **The command list exists three times:** the help text in `bin/lesson-lint.mjs`, the Commands section of
   README and the skill. Update all of them when a command or flag changes.
+- **A recipe exists twice:** `recipes/<name>.yml`, which `lesson-lint recipe` copies to a draft, and the same YAML in
+  `docs/recipes/<name>.md`. `test/recipes.test.mjs` compares them and runs each recipe's examples. The rule id is the
+  file name, and a value only the project knows is an `EDIT_ME…` placeholder with a comment above it. Add a recipe only
+  after a trial on open projects, and put the false positives on its page.
 - **The guarded paths in `src/guard.mjs`** (`GUARDED`, and `DIRS`/`FILES` for the snapshots) cover every file
   that holds rules or is generated from them. Add any new generated file to both, so an agent can't loosen a rule
   by editing it. `guard.mjs`, `turn.mjs` and `corrections.mjs` use only Node built-ins, because `hooks.mjs` imports them statically. A command that

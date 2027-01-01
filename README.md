@@ -63,6 +63,8 @@ covers each hook, the baseline, the limits of the guard and the files in `.lesso
 
 ```
 init [--agent claude,antigravity,codex] [--force] [--no-hooks] [--plugin] [--export eslint,oxlint]
+recipe [name] [--force] [--json]
+                                list the ready-made rules, or copy one to .lessons/drafts/ and say what to fill in
 try <draft.yml>                 check a draft: schema, its examples, every match in the project and its review mark (JSON)
 add <draft.yml> [--baseline] [--source FILE[:LINE]] [--update]
 test [id...]                    run the rules' own examples
@@ -104,7 +106,10 @@ Edits from people and other agents skip the hooks, so run the same rules in CI:
 - [CI and teams](docs/ci-and-teams.md): pre-commit, and a check that a pull request does not weaken the rules.
 - [ESLint, oxlint and Prettier](docs/eslint.md): when lesson-lint is worth adding next to them, and how to export rules to
   your editor and lint step.
-- [Recipe: invented API responses in MSW tests](docs/recipes/msw-inline-response.md): a rule to copy.
+- [Recipe: invented API responses in MSW tests](docs/recipes/msw-inline-response.md): a ready-made rule,
+  `npx lesson-lint recipe msw-inline-response`.
+- [Recipe: a raw `<button>` instead of your `Button`](docs/recipes/no-raw-button.md): for React, and
+  [for Vue](docs/recipes/no-raw-button-vue.md).
 - [Recipe: lessons about commands and paths](docs/recipes/commands-and-paths.md): what to use for "never `git push`".
 
 The rules are plain ast-grep YAML, and the exported plugin has no dependencies, so you can drop lesson-lint and keep either.

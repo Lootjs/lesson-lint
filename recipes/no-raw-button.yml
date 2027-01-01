@@ -1,0 +1,37 @@
+id: no-raw-button
+language: Tsx
+# Where your Button is imported from, such as @acme/ui.
+message: Use Button from EDIT_ME_BUTTON_IMPORT instead of a raw <button>. If it cannot do what you need, ask the user.
+severity: error
+files: ['**/*.tsx', '**/*.jsx']
+# The folder that implements the UI kit, such as src/components/ui: it has to render a real <button>. Remove the entry
+# if the kit is a package. Add other folders that may do the same, such as an embeddable widget.
+ignores: ['EDIT_ME_KIT_FOLDER/**', '**/__tests__/**', '**/*.test.*', '**/*.spec.*', '**/*.stories.*']
+# Not caught: a clickable <div> or <span>, and a button imported from another library.
+rule:
+  any: [{ kind: jsx_opening_element }, { kind: jsx_self_closing_element }]
+  has: { field: name, regex: '^button$' }
+  # <button type="submit" hidden /> lets Enter submit a form and shows nothing.
+  not:
+    all:
+      - has: { kind: jsx_attribute, regex: '^type="submit"$' }
+      - has: { kind: jsx_attribute, regex: '^hidden(=\{true\})?$' }
+metadata:
+  origin: lesson-lint recipe no-raw-button
+  languages: [JavaScript]
+  lesson: Use the UI kit's Button, not a raw <button> (React).
+  reason: A raw button misses the kit's styles, sizes, loading and focus states, and reviews keep asking for the component.
+  # For ESLint and oxlint, see lesson-lint export.
+  selector: 'JSXOpeningElement[name.name="button"]:not(:has(> JSXAttribute[name.name="type"][value.value="submit"]):has(> JSXAttribute[name.name="hidden"]:matches([value=null], [value.expression.value=true])))'
+tests:
+  invalid:
+    - const a = <button onClick={save}>Save</button>
+    - const a = <button type="submit">Save</button>
+    - const a = <button />
+    - const a = <button type="submit" hidden={!open}>Save</button>
+  valid:
+    - const a = <Button onClick={save}>Save</Button>
+    - const a = <ButtonLink to="/plans">Plans</ButtonLink>
+    - const a = <UI.button />
+    - const a = <button type="submit" hidden />
+    - const a = <button type="submit" hidden={true} />

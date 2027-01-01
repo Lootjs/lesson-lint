@@ -10,7 +10,7 @@ hooks lint each edited file and send violations back to you. This skill moves a 
 and only when a syntax pattern can really check it.
 
 Commands (run from the project root): `npx lesson-lint try <draft>`, `npx lesson-lint add <draft>`,
-`npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`, `npx lesson-lint audit`, `npx lesson-lint examples <commit>`.
+`npx lesson-lint recipe`, `npx lesson-lint candidates`, `npx lesson-lint scan`, `npx lesson-lint list`, `npx lesson-lint audit`, `npx lesson-lint examples <commit>`.
 `npx lesson-lint scan --against <ref>` compares the rules and the baseline with a branch. When it says `WEAKENED`, fix the
 code or restore the rule; if the rule change is intended, tell the user that a rule owner has to approve it.
 
@@ -38,7 +38,11 @@ the examples that show the lesson: a fix also changes lines that have nothing to
 
 ## 2. Write a draft
 
-Write `.lessons/drafts/<id>.yml`: an ast-grep rule (https://ast-grep.github.io/reference/yaml.html) plus tests.
+`npx lesson-lint recipe` lists ready-made rules. When one covers the lesson, `npx lesson-lint recipe <name>` copies it to
+`.lessons/drafts/` and says what to fill in. Find each `EDIT_ME` value in the project (the comment above it says what it
+is), ask the user when you are not sure, and go on with step 3. `try` refuses the draft while a placeholder is left.
+
+Otherwise write `.lessons/drafts/<id>.yml`: an ast-grep rule (https://ast-grep.github.io/reference/yaml.html) plus tests.
 
 ```yaml
 id: no-ds-barrel-import            # kebab-case, says what is banned

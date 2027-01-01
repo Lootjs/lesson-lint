@@ -1,0 +1,34 @@
+id: no-raw-button-vue
+language: Html
+# The name of your button component and where it comes from, such as AppButton from ~/components/ui.
+message: Use EDIT_ME_BUTTON_COMPONENT instead of a raw <button>. If it cannot do what you need, ask the user.
+severity: error
+files: ['**/*.vue']
+# The folder that implements the UI kit, such as src/components/ui: it has to render a real <button>. Remove the entry
+# if the kit is a package. Add other folders that may do the same, such as an embeddable widget.
+ignores: ['EDIT_ME_KIT_FOLDER/**', '**/__tests__/**', '**/*.story.vue']
+# Not caught: a clickable <div> or <span>, and <component is="button">.
+rule:
+  any: [{ kind: start_tag }, { kind: self_closing_tag }]
+  has: { kind: tag_name, regex: '^button$' }
+  # <button type="submit" hidden /> lets Enter submit a form and shows nothing.
+  not:
+    all:
+      - has: { kind: attribute, regex: '^type="submit"$' }
+      - has: { kind: attribute, regex: '^hidden(="")?$' }
+metadata:
+  origin: lesson-lint recipe no-raw-button-vue
+  lesson: Use the UI kit's Button, not a raw <button> (Vue templates).
+  reason: A raw button misses the kit's styles, sizes, loading and focus states, and reviews keep asking for the component.
+tests:
+  invalid:
+    - <template><button @click="save">Save</button></template>
+    - <template><button type="submit">Save</button></template>
+    - <template><button v-if="a > b" /></template>
+    - <template><button type="submit" :hidden="!open">Save</button></template>
+  valid:
+    - <template><Button @click="save">Save</Button></template>
+    - <template><button-link to="/plans">Plans</button-link></template>
+    - <template><AppButton /></template>
+    - <template><button type="submit" hidden /></template>
+    - <script setup>const html = '<button>Save</button>'</script>

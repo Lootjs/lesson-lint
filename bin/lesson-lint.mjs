@@ -12,6 +12,9 @@ Usage: lesson-lint <command> [options]
                                   --agent: for which agents (default: claude);
                                   --plugin: only .lessons/ (the Claude Code plugin brings the skill and hooks);
                                   --export: also keep ESLint and/or oxlint versions of the rules (see export)
+  recipe [name] [--force] [--json]
+                                  list the ready-made rules, or copy one to .lessons/drafts/ and say what to fill in;
+                                  then try and add it like any draft; --force replaces the draft
   try <draft.yml>                 check a draft rule: schema, its examples, every match in the project
                                   and its review mark (JSON)
   add <draft.yml> [--baseline] [--source FILE:LINE] [--update]
@@ -124,6 +127,25 @@ async function main() {
     }
     console.log(done.length ? done.join('\n') : 'already set up')
     console.log('Next: ask the agent to run the lesson-to-rule skill on a correction, or `npx lesson-lint candidates` to audit CLAUDE.md.')
+    return
+  }
+
+  if (cmd === 'recipe') {
+    const { listRecipes, writeRecipe } = await import('../src/recipes.mjs')
+    if (!positionals[0]) {
+      const recipes = listRecipes()
+      if (values.json) return out(recipes)
+      for (const r of recipes) console.log(`${r.name}\n    ${r.lesson}`)
+      console.log('Take one with: lesson-lint recipe <name>')
+      return
+    }
+    let r
+    try { r = writeRecipe(root, positionals[0], { force: values.force }) } catch (e) { fail(e.message) }
+    if (values.json) return out(r)
+    console.log(`wrote ${r.draft}`)
+    for (const f of r.fill) console.log(`  line ${f.line}: replace ${f.placeholder}`)
+    for (const hint of new Set(r.fill.map(f => f.hint).filter(Boolean))) console.log(`  ${hint}`)
+    console.log(`Next: lesson-lint try ${r.draft}, then lesson-lint add${r.exists ? ' --update, since the project already has this rule' : ''}`)
     return
   }
 
