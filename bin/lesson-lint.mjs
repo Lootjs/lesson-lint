@@ -292,12 +292,11 @@ async function main() {
   }
 
   if (cmd === 'stats') {
-    const { readLog, summarize } = await import('../src/stats.mjs')
+    const { formatStats, readLog, summarize } = await import('../src/stats.mjs')
     const s = summarize(readLog(root))
     if (values.json) return out(s)
-    console.log(`${s.edits} checked edits, ${s.stops} stop checks, ${s.denied} refused edits of .lessons/, ${s.restored} files restored after Bash, ${s.corrections} corrections noticed` + (s.hookMs ? `; hook time median ${s.hookMs.median} ms, p95 ${s.hookMs.p95} ms` : ''))
-    for (const r of s.rules) console.log(`${r.rule}: caught ${r.caught}, fixed after feedback ${r.fixed}, still open ${r.open}, at stop ${r.atStop} (${r.files} files)`)
-    if (!s.rules.length) console.log('no rule has caught anything yet')
+    const { loadRules } = await import('../src/rules.mjs')
+    console.log(formatStats(s, loadRules(root).map(r => r.id)))
     return
   }
 

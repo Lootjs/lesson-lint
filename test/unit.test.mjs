@@ -157,6 +157,45 @@ test('stats: a catch is fixed when a later edit of the file in the session no lo
   assert.equal(s.hookMs.median, 200)
 })
 
+test('stats text: the period, a table of catches, the noticed corrections and hook time per hook', async () => {
+  const { formatStats, summarize } = await import('../src/stats.mjs')
+  assert.match(formatStats(summarize([]), ['a']), /^No hook run is logged yet/)
+
+  const at = d => `2026-12-${d}T10:00:00.000Z`
+  const quiet = formatStats(summarize([
+    { at: at(15), hook: 'post-tool-use', session: 's1', file: 'a.ts', flagged: {}, ms: 90 },
+    { at: at(17), hook: 'stop', session: 's2', flagged: {}, ms: 700 },
+    { at: at(17), hook: 'user-prompt-submit', session: 's2', correction: true, text: 'never   use\nmoment', ms: 12 },
+  ]), ['no-a', 'no-b'])
+  assert.equal(quiet, [
+    '2026-12-15 – 2026-12-17: 2 sessions, 1 checked edit, 1 stop check',
+    '',
+    'Rules: none of 2 caught a new violation.',
+    '',
+    'Guard: no edit of .lessons/ refused, no file restored after a shell command',
+    'Corrections noticed: 1',
+    '  2026-12-17  "never use moment"',
+    'Hook time, median: after an edit 90 ms, at stop 700 ms, on a prompt 12 ms',
+  ].join('\n'))
+
+  const busy = formatStats(summarize([
+    { at: at(20), agent: 'claude', hook: 'post-tool-use', session: 's1', file: 'a.ts', flagged: { 'no-log': 1 }, ms: 100 },
+    { at: at(20), agent: 'claude', hook: 'post-tool-use', session: 's1', file: 'a.ts', flagged: {}, ms: 120 },
+    { at: at(20), agent: 'codex', hook: 'post-tool-use', session: 's9', file: 'b.ts', flagged: { 'no-log': 1 }, ms: 110 },
+    { at: at(20), agent: 'codex', hook: 'pre-tool-use', session: 's9', denied: true },
+  ]), ['no-log', 'no-a', 'no-b'])
+  assert.match(busy, /^2026-12-20: 2 sessions \(claude 1, codex 1\), 3 checked edits, 0 stop checks/)
+  assert.ok(busy.includes([
+    'Rules: 1 of 3 caught the agent',
+    '  rule    caught  fixed  open  at stop  files',
+    '  no-log       2      1     1        0      2',
+    '  2 other rules caught nothing (lesson-lint audit lists rules quiet for 90 days)',
+  ].join('\n')), busy)
+  assert.match(busy, /Guard: refused 1 edit of \.lessons\//)
+  assert.match(busy, /Corrections noticed: none/)
+  assert.match(busy, /after an edit 110 ms \(p95 120\)/)
+})
+
 test('LL-28: stats matches a catch and its fix by agent, session, file and rule; old entries are an unknown agent', async () => {
   const { summarize } = await import('../src/stats.mjs')
   const e = (agent, file, flagged) => ({ hook: 'post-tool-use', ...(agent ? { agent } : {}), session: 's1', file, flagged })
