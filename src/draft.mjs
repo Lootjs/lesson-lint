@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import YAML from 'yaml'
 import { DIR, diagnostic, loadRules, messageGaps, rulesDir, testRule, testsDir, validateRule } from './rules.mjs'
 import { eligibleFiles, freeze, readBaseline, scanRule, writeBaseline } from './scan.mjs'
@@ -138,6 +138,14 @@ export function yamlWarnings(text) {
 
 const oneLine = s => (s.length > 160 ? s.slice(0, 157) + '...' : s).replace(/\s*\n\s*/g, ' ')
 
+// Real paths: either side can go through a link (macOS's /var) or, on Windows, another case.
+function inDrafts(root, path) {
+  const drafts = join(root, DIR, 'drafts')
+  if (!existsSync(drafts)) return false
+  const rel = toPosix(relative(realpathSync.native(drafts), realpathSync.native(dirname(resolve(path)))))
+  return rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel)
+}
+
 /**
  * Save a draft that passed `try`. Existing matches in the project are refused unless `baseline` is set,
  * in which case they are frozen in .lessons/baseline.json. `source` ("CLAUDE.md:42" or "CLAUDE.md") removes the text rule
@@ -196,7 +204,7 @@ export function addDraft(root, path, { baseline = false, source = null, update =
   delete b[rule.id]
   if (baseline && res.project.matches) b[rule.id] = freeze(scanRule(root, rule).map(m => ({ ...m, rule: rule.id })))[rule.id] ?? {}
   writeBaseline(root, b)
-  if (resolve(path).startsWith(resolve(root, DIR, 'drafts'))) rmSync(path)
+  if (inDrafts(root, path)) rmSync(path)
   const exported = formats(root).length ? writeExports(root).written : []
   return { ok: true, id: rule.id, saved: `${DIR}/rules/${rule.id}.yml`, frozen: baseline ? res.project.matches : 0, tests: res.tests,
     ...(exported.length ? { exported } : {}),
