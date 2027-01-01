@@ -11,8 +11,8 @@ npx lesson-lint init                     # for other agents: --agent codex or --
 npx lesson-lint recipe no-raw-button     # a draft in .lessons/drafts/
 ```
 
-Replace the two `EDIT_ME` placeholders: where `Button` comes from, and the folder that implements the kit. The command is
-newer than 0.1.2. With that version, save this as `.lessons/drafts/no-raw-button.yml` yourself:
+Replace the two `EDIT_ME` placeholders: where `Button` comes from, and the folder that implements the kit. The command needs
+lesson-lint 0.2.0. With an older version, save this as `.lessons/drafts/no-raw-button.yml` yourself:
 
 ```yaml
 id: no-raw-button

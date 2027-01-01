@@ -1,6 +1,6 @@
 {
   "name": "lesson-lint",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Turn corrections you give a coding agent into ast-grep lint rules that Claude Code, Antigravity and Codex hooks check after every edit.",
   "scripts": {
     "test": "node --test"

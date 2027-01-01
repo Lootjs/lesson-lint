@@ -9,8 +9,8 @@ npx lesson-lint init                         # for other agents: --agent codex o
 npx lesson-lint recipe no-raw-button-vue     # a draft in .lessons/drafts/
 ```
 
-Replace the two `EDIT_ME` placeholders: the name of your component, and the folder that implements the kit. The command is
-newer than 0.1.2. With that version, save this as `.lessons/drafts/no-raw-button-vue.yml` yourself:
+Replace the two `EDIT_ME` placeholders: the name of your component, and the folder that implements the kit. The command needs
+lesson-lint 0.2.0. With an older version, save this as `.lessons/drafts/no-raw-button-vue.yml` yourself:
 
 ```yaml
 id: no-raw-button-vue
