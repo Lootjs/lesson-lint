@@ -18,7 +18,7 @@ until they are gone:
 npx lesson-lint recipe msw-inline-response
 ```
 
-The command is newer than 0.1.2. With that version, save this as `.lessons/drafts/msw-inline-response.yml` yourself:
+The command needs lesson-lint 0.2.0. With an older version, save this as `.lessons/drafts/msw-inline-response.yml` yourself:
 
 ```yaml
 id: msw-inline-response
