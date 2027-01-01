@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -881,5 +881,32 @@ test('LL-24: a ref that cannot be read is an error, and the printed fetch makes 
   } finally {
     rmSync(origin, { recursive: true, force: true })
     rmSync(clone, { recursive: true, force: true })
+  }
+})
+
+test('add removes the draft when the project and the draft are spelled through different links', () => {
+  // macOS: the temp folder /var/... is a link to /private/var/..., and the shell and the process disagree on it.
+  const dir = project({ 'src/ok.ts': "import Button from '@acme/ui/components/Button'\n" })
+  const link = `${dir}-link`
+  try {
+    symlinkSync(dir, link, 'junction')
+    assert.equal(cli(dir, ['init', '--plugin']).code, 0)
+    const draft = '.lessons/drafts/no-ui-barrel.yml'
+    for (const [root, path] of [[link, join(dir, draft)], [dir, join(link, draft)]]) {
+      writeFileSync(join(dir, draft), DRAFT)
+      const r = cli(dir, ['add', path, '--update', '--root', root])
+      assert.equal(r.code, 0, r.out + r.err)
+      assert.ok(!existsSync(join(dir, draft)), `${path} is left`)
+    }
+    // A draft kept anywhere else is the user's file.
+    for (const other of ['no-ui-barrel.yml', '.lessons/drafts-old/no-ui-barrel.yml']) {
+      mkdirSync(dirname(join(dir, other)), { recursive: true })
+      writeFileSync(join(dir, other), DRAFT)
+      assert.equal(cli(dir, ['add', other, '--update']).code, 0)
+      assert.ok(existsSync(join(dir, other)), `${other} is gone`)
+    }
+  } finally {
+    rmSync(link, { force: true, recursive: true })
+    rmSync(dir, { recursive: true, force: true })
   }
 })
