@@ -618,6 +618,7 @@ Update the coupling notes in AGENTS.md when code moves. Only actual agent sessio
   - Help text, README, the skill and AGENTS.md list the command.
 
   *Done 2027-01-01 with `msw-inline-response`, `no-raw-button` and `no-raw-button-vue`; tests in [test/recipes.test.mjs](../test/recipes.test.mjs).
+  `no-skipped-test` followed on 2027-01-02.
   Not done: a saved rule does not follow later changes of its recipe, and no live agent run has used the command.*
 
 - [ ] **LL-32 — Build a draft from another project's rule.** *P2, only on demand from LL-30.*

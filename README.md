@@ -110,6 +110,7 @@ Edits from people and other agents skip the hooks, so run the same rules in CI:
   `npx lesson-lint recipe msw-inline-response`.
 - [Recipe: a raw `<button>` instead of your `Button`](docs/recipes/no-raw-button.md): for React, and
   [for Vue](docs/recipes/no-raw-button-vue.md).
+- [Recipe: a skipped test](docs/recipes/no-skipped-test.md): `it.skip` instead of a fix.
 - [Recipe: lessons about commands and paths](docs/recipes/commands-and-paths.md): what to use for "never `git push`".
 
 The rules are plain ast-grep YAML, and the exported plugin has no dependencies, so you can drop lesson-lint and keep either.

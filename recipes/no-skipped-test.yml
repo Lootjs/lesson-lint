@@ -1,0 +1,85 @@
+id: no-skipped-test
+language: TypeScript
+message: Do not skip a test to get past it. Fix the code or the test instead. If neither works now, ask the user; a skip they agree to needs a comment directly above it with a link to the issue.
+# Where your tests live; change it if yours are elsewhere.
+files: ['**/*.test.*', '**/*.spec.*', '**/*.e2e.*', '**/__tests__/**', '**/test/**', '**/tests/**']
+# Allowed: a skip with a condition (skipIf, test.skip(!hasKey, 'needs a key'), a skip inside an if), and it.todo('name').
+# Not caught: t.skip() and ctx.skip() in a test body, a test that is commented out or deleted.
+# The match is the test's name, so a frozen skip stays frozen when its body changes, and skipping another test is new.
+rule:
+  any:
+    - any: [{ kind: string }, { kind: template_string }]
+      nthChild: 1
+      inside:
+        kind: arguments
+        inside:
+          kind: call_expression
+          any:
+            # it.skip('name', ...), test.describe.skip, test.fixme, it.skip.each([...])('name', ...)
+            - has: { field: function, regex: '^(it|test|describe|context|suite|specify)(\.\w+)*\.(skip|fixme)\b' }
+            # xit('name', ...), xdescribe, xtest.each([...])('name', ...)
+            - has: { field: function, regex: '^x(it|test|describe|context|specify)\b' }
+            # it('name', { skip: true }, ...): Vitest and node:test
+            - all:
+                - has: { field: function, regex: '^(it|test|describe|suite)(\.\w+)*$' }
+                - has:
+                    field: arguments
+                    has: { kind: object, has: { kind: pair, regex: '^skip:\s*(true$|["''`])' } }
+    # test.skip() and test.skip(true, ...) in a test body, and it.skip(name, () => ...) with the name in a variable
+    - kind: call_expression
+      all:
+        - has: { field: function, regex: '^(it|test|describe|context|suite|specify)(\.\w+)*\.(skip|fixme)$' }
+        - has:
+            field: arguments
+            not: { has: { nthChild: 1, any: [{ kind: string }, { kind: template_string }] } }
+            any:
+              - regex: '^\(\s*\)$'
+              - has: { nthChild: 1, kind: 'true' }
+              - has: { nthChild: 2, any: [{ kind: arrow_function }, { kind: function_expression }] }
+  not:
+    any:
+      - inside: { stopBy: end, kind: if_statement }
+      # The comment directly above this statement has a link, #123 or ABC-123.
+      - inside:
+          stopBy: { kind: statement_block }
+          kind: expression_statement
+          follows:
+            stopBy: { not: { kind: comment } }
+            kind: comment
+            regex: 'https?://|#\d+|\b[A-Z][A-Z]+-\d+'
+metadata:
+  origin: lesson-lint recipe no-skipped-test
+  languages: [Tsx, JavaScript]
+  lesson: Do not skip a failing test; fix it, or ask.
+  reason: A skipped test keeps the run green while the behaviour it covered is broken, and nobody comes back to it.
+tests:
+  invalid:
+    - "it.skip('adds', () => { expect(add(1, 2)).toBe(3) })"
+    - "describe.skip('cart', () => { it('adds', () => {}) })"
+    - "test.fixme('adds', async ({ page }) => {})"
+    - "it.skip.each([1, 2])('adds %s', n => {})"
+    - "it.skip.each`a\n${1}`('adds $a', ({ a }) => {})"
+    - "test.describe.skip('cart', () => {})"
+    - "it.concurrent.skip(`adds`, async () => {})"
+    - "it.skip(name, () => { run() })"
+    - "xit('adds', () => {})"
+    - "xdescribe('cart', () => {})"
+    - "it('adds', { skip: true }, () => {})"
+    - "test('adds', async () => { test.skip() })"
+    - "// flaky, skip for now\nit.skip('adds', () => {})"
+    - "// Regression: #12\ndescribe('cart', () => { it.skip('adds', () => {}) })"
+    - "// Regression: #12\nit('adds', () => {})\nit.skip('subtracts', () => {})"
+  valid:
+    - "it('adds', () => {})"
+    - "it.todo('adds')"
+    - "it.skipIf(!hasDocker)('adds', () => {})"
+    - "it('adds', { skip: !hasDocker }, () => {})"
+    - "test.skip(!hasKey, 'needs an API key')"
+    - "test.skip(({ browserName }) => browserName !== 'chromium', 'Chromium only')"
+    - "const itLive = process.env.API_KEY ? it : it.skip"
+    - "if (!hasKey) { test.skip('needs an API key', () => {}) }"
+    - "// Broken upstream: https://github.com/acme/app/issues/12\nit.skip('adds', () => {})"
+    - "// TODO(#34): un-skip this once\n// the replies are recorded\nit.skip('adds', () => {})"
+    - "// ABC-123: waits for the new API\ndescribe.skip('cart', () => {})"
+    - "useQuery(QUERY, { skip: true })"
+    - "iterator.skip('a')"
