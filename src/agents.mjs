@@ -7,7 +7,7 @@ import { HOOKS, projectRoot } from './hooks.mjs'
 // skill (`install`) and how `hook <event> [--agent <name>]` talks to it (`root`, `inputs`, `output`). The adapter turns
 // the agent's payload into HookInput events for hooks.mjs (one per edited file), merges their HookResults once, and
 // renders the merged result in the agent's format. Payload shapes were recorded from real sessions:
-// test/fixtures/agents/. `limits` says what the agent cannot do; README repeats it.
+// test/fixtures/agents/. `limits` says what the agent cannot do; docs/how-it-works.md repeats it.
 //
 // Like hooks.mjs, this module must not import the lint engine statically, nor init.mjs.
 

@@ -1,7 +1,8 @@
 # AGENTS.md
 
 lesson-lint turns agent corrections into ast-grep rules that hooks in Claude Code, Antigravity and Codex check after every edit.
-[README.md](README.md) covers the user-facing behaviour, and `node bin/lesson-lint.mjs --help` lists the CLI.
+[README.md](README.md) is the short user-facing overview, with details in [docs/how-it-works.md](docs/how-it-works.md),
+[docs/ci-and-teams.md](docs/ci-and-teams.md), [docs/eslint.md](docs/eslint.md) and `docs/recipes/`, and `node bin/lesson-lint.mjs --help` lists the CLI.
 
 ## Working on the code
 
@@ -53,6 +54,6 @@ lesson-lint turns agent corrections into ast-grep rules that hooks in Claude Cod
 - `docs/backlog.md` holds work items `LL-NN`, each with a reproduction and acceptance criteria. Tick an item
   when its tests land. Number new items after the highest existing one.
 - `docs/live-runs.md` records real agent runs with turns, time and findings. Add a run only from an actual run.
-- README numbers (hook timings, precision/recall, match counts) come from measured runs. Measure again before
+- Numbers in README and those pages (hook timings, precision/recall, match counts) come from measured runs. Measure again before
   you change one.
 - Commit subjects are one plain sentence saying what changed. Doc-only commits start with `docs:`.
